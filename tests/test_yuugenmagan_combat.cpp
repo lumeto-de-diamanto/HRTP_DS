@@ -18,6 +18,16 @@
 #include "heap_probe.hpp"
 #include "sprites/Missile.h"
 #include "main/math/trig.hpp"
+#include "main/bullet/pellet.hpp"
+#include "main/player/player.hpp"
+#include "main/player/orb.hpp"
+#include "main/player/shot.hpp"
+#include "main/random.hpp"
+#include "main/stage/stageobj.hpp"
+#include "yuugenmagan_fixture.hpp"
+#include "yuugenmagan_smoothing_oracle.hpp"
+
+extern bool invincible;
 
 namespace {
 u16 expected[256*192];
@@ -55,7 +65,7 @@ void beam(int endpoint,int cam)
 {
     // Northern lasers alone retain integer-before-float endpoint clipping.
     if(endpoint==316) {edge({316,92},{316,399},cam,3);return;}
-    if(endpoint<316) edge({endpoint+(endpoint==0),399},{316,92},cam,3);
+    if(endpoint<316) edge({endpoint+(endpoint<=8),399},{316,92},cam,3);
     else edge({316,92},{endpoint>=624 ? (endpoint==640 ? 638 : endpoint-1) : endpoint,399},cam,3);
 }
 u16 color(const std::vector<u8> &art,int index,const YuugenMaganPhase1State &s)
@@ -99,6 +109,7 @@ void publish(YuugenMaganCombatView &view,const YuugenMaganPhase1State &s,const M
     assert(!std::memcmp(&before,&s,sizeof(s)));
     assert(std::equal(std::begin(expected),std::end(expected),BG_BMP_RAM(16)));
 }
+#include "test_yuugenmagan_smoothing.cpp"
 }
 
 void test_yuugenmagan_combat()
@@ -173,6 +184,7 @@ void test_yuugenmagan_combat()
     s.pentagram.visible=false;std::fill(std::begin(expected),std::end(expected),0);publish(view,s);
     assert(std::equal(cache.begin(),cache.end(),boss_gfx()) && std::equal(actors.begin(),actors.end(),SPRITE_PALETTE));
     assert(test_heap_attempts==heap && test_obj_attempts==objects);
+    smoothing(view);
     video_stage_fade_out();view.end();view.end();video_stage_reveal();
     assert(!g_canvas_target && test_heap_count==blocks && test_heap_bytes==allocated);
     camera.snap_center();load_boss_background();boss_render_hide();boss_render_frame();

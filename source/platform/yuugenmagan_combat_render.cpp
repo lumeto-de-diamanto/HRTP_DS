@@ -8,8 +8,34 @@
 #include "hud_render.hpp"
 #include "sprites/RadarIcons.h"
 #include "main/playfld.hpp"
+#include "main/math/trig.hpp"
 
 namespace {
+YuugenMaganPoint smooth_point(const YuugenMaganPhase1State &s,int i)
+{
+    const auto &m=s.pentagram_motion;
+    if(!m.active) return s.pentagram.ink[i];
+    const int j=(m.match+m.direction*i+5)%5,t=m.frame*256/m.duration;
+    if(m.from.regular && m.to.regular) {
+        const int path[]={0,2,4,1,3};
+        const int a=m.from.angle+path[i]*51,b=m.to.angle+path[j]*51;
+        const int delta=int(unsigned(b-a+128)&255u)-128;
+        const unsigned angle=unsigned(a*256+delta*t)&65535u;
+        const int lo=angle>>8,f=angle&255;
+        const int cosine=Cos8(lo)*(256-f)+Cos8(lo+1)*f;
+        const int sine=Sin8(lo)*(256-f)+Sin8(lo+1)*f;
+        const int radius=m.from.radius*256+(m.to.radius-m.from.radius)*t;
+        const int cx=m.from.center_x*256+(m.to.center_x-m.from.center_x)*t;
+        const int cy=m.from.center_y*256+(m.to.center_y-m.from.center_y)*t;
+        // Q8 centers/radius and Q16 table samples. Keep enough precision to
+        // preserve native floor rounding at anchors without chord shrink.
+        return {int((int64_t(cx)*65536+int64_t(radius)*cosine)>>24),
+                int((int64_t(cy)*65536+int64_t(radius)*sine)>>24)};
+    }
+    const auto a=m.from.points[i],b=m.to.points[j];
+    return {(a.x*256+(b.x-a.x)*t)>>8,(a.y*256+(b.y-a.y)*t)>>8};
+}
+
 void laser_group(int byte_x,int y,unsigned dots)
 {
     // graph_r_line_patterned writes a little-endian16-bit pattern: the first
@@ -107,6 +133,18 @@ bool YuugenMaganCombatView::compose(const YuugenMaganPhase1State &state,const Mi
     const int laser_x=state.eyes[4].left+28,laser_y=state.eyes[4].top+28;
     if(state.laser_count && (laser_x<0 || laser_x>639 || laser_y<0 || laser_y>=399)) return false;
     for(unsigned i=0;i<state.laser_count;++i) if(state.laser_targets[i]<0 || state.laser_targets[i]>640) return false;
+    const auto &v=state.beam_visual;
+    if(v.active && (v.frame<0 || v.frame>3 || (v.direction!=1 && v.direction!=-1))) return false;
+    const auto &m=state.pentagram_motion;
+    if(m.active) {
+        if(m.duration<1 || m.duration>4 || m.frame<0 || m.frame>m.duration || m.match<0 || m.match>4 ||
+            (m.direction!=1 && m.direction!=-1)) return false;
+        for(const auto *pose:{&m.from,&m.to}) {
+            if(pose->center_x< -1024 || pose->center_x>1024 || pose->center_y< -1024 || pose->center_y>1024 ||
+                pose->radius<0 || pose->radius>256 || pose->angle<0 || pose->angle>255) return false;
+            for(const auto &p:pose->points) if(p.x< -1024 || p.x>1024 || p.y< -1024 || p.y>1024) return false;
+        }
+    }
     if(state.pentagram.visible) for(const auto &p:state.pentagram.ink)
         if(p.x< -1024 || p.x>1024 || p.y< -1024 || p.y>1024) return false;
     if(missiles) for(int i=0;i<MISSILE_COUNT;++i) {
@@ -122,9 +160,13 @@ bool YuugenMaganCombatView::compose(const YuugenMaganPhase1State &state,const Mi
     }
     sprite_.cover_eyes(visual_);
     yuugenmagan_lasers_render(visual_.lasers);
-    for(unsigned i=0;i<state.laser_count;++i) source_line(laser_x,laser_y,state.laser_targets[i],400,0xe0);
+    for(unsigned i=0;i<state.laser_count;++i) {
+        const int offset=v.active ? v.frame*4*v.direction*(i ? -1 : 1) : 0;
+        source_line(laser_x,laser_y,std::clamp(state.laser_targets[i]+offset,0,640),400,0xe0);
+    }
+    YuugenMaganPoint points[5];if(state.pentagram.visible) for(int i=0;i<5;++i) points[i]=smooth_point(state,i);
     if(state.pentagram.visible) for(int i=0;i<5;++i) {
-        const auto a=state.pentagram.ink[i],b=state.pentagram.ink[(i+1)%5];
+        const auto a=points[i],b=points[(i+1)%5];
         // Rasterize the original edge, then let laser_group discard offscreen
         // pixels. Moving a vertex beyond y399 must not change the edge's slope
         // or raster phase. Northern lasers retain their source endpoint clip.

@@ -34,6 +34,12 @@ void assembly()
         boss.update();const int distance=tick<141 ? 0 : ((tick-141)/4+1)*8;
         assert(s.pentagram.distance==distance && s.pentagram.visible==(tick>=100));
         if(tick>=100) {shrink(expected,distance);same(s.pentagram.ink,expected);}
+        if(tick>=141) {
+            const auto &m=s.pentagram_motion;
+            assert(m.active && !m.from.regular && !m.to.regular && m.duration==4 && m.frame==(tick-141)%4);
+            shrink(expected,distance);same(m.to.points,expected);
+            shrink(expected,distance-8);same(m.from.points,expected);
+        }
         assert(s.pentagram.subphase==(tick<100 ? 0 : tick<140 ? 1 : tick<221 ? 2 : 3));
         assert(tick<221 ? s.phase==11 && s.frame==tick : s.phase==12 && !s.frame);
     }
@@ -48,6 +54,10 @@ void assembly()
             for(int i=0;i<5;++i) {const unsigned char a=192+i*51;expected[i]={316+((64*Cos8(a))>>8),cy+((64*Sin8(a))>>8)};}
             same(s.pentagram.corners,expected);
             const int path[]={0,2,4,1,3};for(int i=0;i<5;++i) assert(s.pentagram.ink[i].x==expected[path[i]].x && s.pentagram.ink[i].y==expected[path[i]].y);
+            const auto &m=s.pentagram_motion;
+            assert(m.active && m.to.regular && m.to.angle==192 && m.to.center_y==cy && m.frame==tick%4);
+            same(m.to.points,s.pentagram.ink);
+            if(tick<8) assert(!m.from.regular && m.direction==-1);
         }
         for(int i=0;i<5;++i) assert(s.eyes[i].orb_active==(i==0 || tick<40));
     }

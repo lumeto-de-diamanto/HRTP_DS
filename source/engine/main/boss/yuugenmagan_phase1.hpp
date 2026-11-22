@@ -4,6 +4,23 @@
 #include "main/bullet/missile.hpp"
 
 struct YuugenMaganPoint { int x=0,y=0; };
+struct YuugenMaganPose {
+    YuugenMaganPoint points[5]{}; // star-path order, not the pellet's polar order
+    int center_x=0,center_y=0,radius=0,angle=0;
+    bool regular=false;
+};
+struct YuugenMaganMotion {
+    YuugenMaganPose from{},to{};
+    // Lag between actual native puts; match/direction map the equivalent star
+    // path across source angle resets. Shorter windows meet pellet launches.
+    int frame=4,duration=4,match=0,direction=1;
+    bool active=false;
+};
+struct YuugenMaganBeamVisual {
+    // Lead ink between known16px steps. Freeze this along with HP-exit beams.
+    int frame=0,direction=1;
+    bool active=false;
+};
 struct YuugenMaganPentagram {
     YuugenMaganPoint corners[5]{},ink[5]{}; // regular corners vs retained path-order ink
     int subphase=0,distance=0,center_x=0,center_y=0,radius=0;
@@ -29,6 +46,8 @@ struct YuugenMaganPhase1State {
     int laser_targets[2]{}; // retained native beam endpoints; not per-frame hits
     unsigned laser_count=0;
     YuugenMaganPentagram pentagram{};
+    YuugenMaganMotion pentagram_motion{}; // presentation only; never used by hits/spawns
+    YuugenMaganBeamVisual beam_visual{};
 };
 
 // b10m.cpp phases0..13. Called after player controls and BEFORE orb movement.
@@ -46,6 +65,10 @@ class YuugenMaganPhase1 {
     bool phase3_=false,phase5_=false,phase9_=false,phase12_=false,phase13_=false;
     unsigned gameplay_frame_=0;
     MissilePool missiles_;
+    YuugenMaganPose native_pose_{};
+    bool native_pose_valid_=false;
+    void update_logic(bool bomb_damage);
+    void capture_pose(bool regular,int angle=0);
     void opening_lasers(int frame);
     void hit(bool bomb_damage);
     void eye_blit(int index);

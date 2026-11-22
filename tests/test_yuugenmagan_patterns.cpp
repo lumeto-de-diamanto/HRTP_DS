@@ -163,6 +163,8 @@ void lasers()
             invincible=true;player.x_position=304;player_is_hit=false;Pellets.init();boss.update();const auto &s=boss.state();
             const unsigned count=f>=41 && !done ? (iteration==2 ? 2 : 1) : 0;
             assert(s.laser_count==count);if(count) for(unsigned i=0;i<count;++i) assert(s.laser_targets[i]==targets[i]);
+            assert(s.beam_visual.active==bool(count));
+            if(count) assert(s.beam_visual.frame==(f-41)%4 && s.beam_visual.direction==(iteration==1 ? -1 : 1));
             assert(s.laser_subphase==(done ? (iteration+1)*2 : iteration*2+(f>=40)) && s.frame==(done ? 0 : f));
             const int pellets=done && difficulty>=2 ? (iteration==2 && difficulty==3 ? 5 : 3) : 0;
             assert(Pellets.alive_count()==pellets);

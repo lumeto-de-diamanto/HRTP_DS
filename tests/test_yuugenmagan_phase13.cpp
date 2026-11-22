@@ -19,6 +19,7 @@
 #include "boss_render.hpp"
 #include "background.hpp"
 #include "heap_probe.hpp"
+#include "yuugenmagan_smoothing_oracle.hpp"
 
 extern PlayerState player;
 extern bool invincible;
@@ -111,6 +112,13 @@ void cycles()
             assert(p.center_x==ref.x && p.center_y==ref.y && p.radius==ref.radius && p.velocity_x==ref.vx && p.velocity_y==ref.vy);
             assert(p.slams==ref.slams && p.visible==ref.visible && !s.checkpoint && s.health.hp==16);
             same(p.corners,ref.corners);same(p.ink,ref.ink);
+            if(p.visible && ref.put_count) {
+                const auto &m=s.pentagram_motion;
+                assert(m.active && m.from.regular && m.to.regular && !m.frame && m.duration<=4);
+                assert(m.to.angle==(ref.angle&255) && m.to.radius==ref.radius && m.to.center_x==ref.x && m.to.center_y==ref.y);
+                same(m.to.points,ref.ink);
+                if(old_stage!=0 && old_stage!=7) assert(m.match==0 && m.direction==1);
+            }
             assert(Pellets.alive_count()==(ref.emitted ? 5 : 0));
             if(ref.emitted) for(int i=0;i<5;++i) {
                 const auto &pel=Pellets.p[i];const auto at=ref.emissions[i];const int a=iatan2(at.y-ref.emission_y,at.x-ref.emission_x);
@@ -120,6 +128,12 @@ void cycles()
                 assert(pel.moving && !pel.cloud_frame && pel.from_group==PG_NONE && pel.motion_type==PM_REGULAR && !pel.speed.v);
                 assert(pel.cur_left.v==at.x*16 && pel.cur_top.v==at.y*16 && pel.angle==a);
                 assert(pel.velocity.x.v==((speed*Cos8(a))>>8) && pel.velocity.y.v==((speed*Sin8(a))>>8));
+                bool aligned=false;
+                for(int corner=0;corner<5;++corner) {
+                    const auto visible=yuugenmagan_visual_point(s,corner);
+                    aligned|=visible.x==at.x && visible.y==at.y;
+                }
+                assert(aligned); // every rank, including halfway-between-put volleys
             }
             if(old_stage==0 && ref.stage==1) assert(ref.angle==2 && !ref.frame);
             if(old_stage==1 && ref.stage==2) assert(ref.angle==157 && !ref.frame && ref.put_count==2);

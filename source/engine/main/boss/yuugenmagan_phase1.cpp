@@ -79,6 +79,7 @@ void YuugenMaganPhase1::transition()
         s.pentagram.center_y-=3;pentagram_regular(192);
         const int path[]={0,2,4,1,3};
         for(int i=0;i<5;++i) s.pentagram.ink[i]=s.pentagram.corners[path[i]];
+        capture_pose(true,192);
         pentagram_put();
     }
     if(s.frame>=70) {
@@ -191,6 +192,7 @@ void YuugenMaganPhase1::spray_pattern()
 void YuugenMaganPhase1::laser_pattern()
 {
     auto &s=state_;eye_blit(4);
+    if(s.beam_visual.active && s.beam_visual.frame<3) ++s.beam_visual.frame;
     if(s.frame>=30 && !(s.laser_subphase&1)) s.visual.image[4]=YMG_CLOSED;
     const int iteration=s.laser_subphase/2;
     if(!(s.laser_subphase&1)) {
@@ -203,6 +205,7 @@ void YuugenMaganPhase1::laser_pattern()
     s.visual.image[4]=dual ? YMG_AHEAD : s.laser_edge<=256 ? (leftward ? YMG_RIGHT : YMG_LEFT) :
         s.laser_edge>=384 ? (leftward ? YMG_LEFT : YMG_RIGHT) : YMG_DOWN;
     s.laser_count=dual ? 2 : 1;
+    s.beam_visual={0,leftward ? -1 : 1,true};
     s.laser_targets[0]=leftward ? 640-s.laser_edge : s.laser_edge;
     if(dual) s.laser_targets[1]=640-s.laser_edge;
     for(unsigned i=0;i<s.laser_count;++i) {
@@ -213,6 +216,7 @@ void YuugenMaganPhase1::laser_pattern()
     }
     if(s.laser_edge>=(dual ? 288 : 592)) {
         s.laser_count=0; // final invisible update still performed its hit test above
+        s.beam_visual={};
         s.laser_subphase=dual ? 6 : (iteration+1)*2;s.frame=s.laser_edge=0;
         if(rank>RANK_NORMAL) {
             const bool five=dual && rank==RANK_LUNATIC;
@@ -233,6 +237,7 @@ void YuugenMaganPhase1::pentagram_shrink(int distance)
     p.ink[2]={state_.eyes[1].left+28-distance,state_.eyes[1].top+28+distance/3};
     p.ink[3]={state_.eyes[0].left+28+distance,state_.eyes[0].top+28+distance/3};
     p.ink[4]={state_.eyes[3].left+28-distance/3,state_.eyes[3].top+28+distance/2};
+    capture_pose(false);
 }
 
 void YuugenMaganPhase1::pentagram_regular(int angle)
@@ -291,6 +296,7 @@ void YuugenMaganPhase1::pentagram_render_regular()
     auto &p=state_.pentagram;pentagram_regular(p.angle);
     const int path[]={0,2,4,1,3};
     for(int i=0;i<5;++i) p.ink[i]=p.corners[path[i]];
+    capture_pose(true,p.angle);
     pentagram_put();
 }
 
@@ -406,7 +412,49 @@ void YuugenMaganPhase1::hit(bool bomb_damage)
     if(s.hp_displayed>s.health.hp) s.hp_displayed=s.health.hp;
 }
 
+void YuugenMaganPhase1::capture_pose(bool regular,int angle)
+{
+    const auto &p=state_.pentagram;
+    for(int i=0;i<5;++i) native_pose_.points[i]=p.ink[i];
+    native_pose_.regular=regular;native_pose_.angle=static_cast<unsigned char>(angle);
+    native_pose_.center_x=p.center_x;native_pose_.center_y=p.center_y;native_pose_.radius=p.radius;
+    native_pose_valid_=true;
+}
+
 void YuugenMaganPhase1::update(bool bomb_damage)
+{
+    auto &s=state_;if(s.checkpoint) return;
+    const auto previous=native_pose_;const bool visible=s.pentagram.visible && native_pose_valid_;
+    update_logic(bomb_damage);
+    auto &m=s.pentagram_motion;
+    if(!s.pentagram.visible) {m.active=false;native_pose_valid_=false;return;}
+    if(!native_pose_valid_) return;
+    bool changed=!visible || previous.regular!=native_pose_.regular;
+    for(int i=0;i<5;++i) changed|=previous.points[i].x!=native_pose_.points[i].x || previous.points[i].y!=native_pose_.points[i].y;
+    if(changed) {
+        m.from=visible ? previous : native_pose_;m.to=native_pose_;
+        m.duration=4;m.frame=visible ? 0 : 4;m.match=0;m.direction=1;m.active=true;
+        // A cyclic/reversed star path is the same ink. Match nearby vertices at
+        // the shrink->regular morph and source angle resets, not distant chords.
+        int best=0x7fffffff;
+        for(int direction=1;direction>=-1;direction-=2) for(int offset=0;offset<5;++offset) {
+            int cost=0;
+            for(int i=0;i<5;++i) {
+                const auto a=m.from.points[i],b=m.to.points[(offset+direction*i+5)%5];
+                const int dx=a.x-b.x,dy=a.y-b.y;cost+=dx*dx+dy*dy;
+            }
+            if(cost<best) {best=cost;m.match=offset;m.direction=direction;}
+        }
+        // Pellets use the stored pre-put corners. Arrive at that pose by the
+        // next emission, including Normal/Hard's halfway-between-put volleys.
+        if(s.phase==13 && s.pentagram.attack_phase!=6 && s.pentagram.attack_phase!=9) {
+            const int until=s.interval-s.frame%s.interval;
+            if(until<m.duration) m.duration=until;
+        }
+    } else if(m.active && m.frame<m.duration) ++m.frame;
+}
+
+void YuugenMaganPhase1::update_logic(bool bomb_damage)
 {
     auto &s=state_;
     if(s.checkpoint) return;
