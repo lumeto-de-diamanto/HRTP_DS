@@ -69,7 +69,9 @@ void YuugenMaganPhase1::transition()
     auto &s=state_;
     const unsigned closing=s.phase==10 ? 0u : s.phase==12 ? 30u : (s.phase==4 || s.phase==8) ? 12u : 3u;
     const unsigned opening=s.phase==10 ? 31u : s.phase==12 ? 1u : s.phase==8 ? 16u : s.phase==4 ? 3u : 12u;
-    const bool unchanged=s.phase==10 && s.pentagram.repeat;
+    // The final attack repeats10..13. Freeze BOTH eye shifts after its first
+    // entry: phase12's redundant +63 otherwise wraps red negative on a repeat.
+    const bool unchanged=(s.phase==10 || s.phase==12) && s.pentagram.repeat;
     const int dec=unchanged ? 3 : (s.phase==4 || s.phase>=10) ? 1 : s.phase==8 ? 2 : 0;
     const int inc=unchanged || s.phase==6 ? 3 : s.phase==8 ? 1 : (s.phase==4 || s.phase>=10) ? 0 : 2;
     toggle_eyes(closing,opening,s.frame,dec,inc);

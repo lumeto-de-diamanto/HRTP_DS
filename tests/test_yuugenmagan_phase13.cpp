@@ -3,6 +3,7 @@
 #include <cassert>
 #include <cstdio>
 #include <cstring>
+#include <iterator>
 #include "main/boss/yuugenmagan_phase1.hpp"
 #include "main/bullet/pellet.hpp"
 #include "main/player/player.hpp"
@@ -11,6 +12,13 @@
 #include "main/stage/stageobj.hpp"
 #include "main/random.hpp"
 #include "yuugenmagan_fixture.hpp"
+#include "yuugenmagan_combat_render.hpp"
+#include "camera.hpp"
+#include "canvas.hpp"
+#include "video.hpp"
+#include "boss_render.hpp"
+#include "background.hpp"
+#include "heap_probe.hpp"
 
 extern PlayerState player;
 extern bool invincible;
@@ -73,12 +81,11 @@ struct Oracle {
     }
     void rebuilt() {frame=angle=0;x=316;y=189;radius=64;visible=true;points(corners,x,y,radius,192);path();}
 };
-int signed_byte(int value) {value%=256;if(value<0) value+=256;return value>=128 ? value-256 : value;}
 void cycles()
 {
     for(int difficulty=0;difficulty<4;++difficulty) for(int pattern=0;pattern<4;++pattern) {
         rank=static_cast<rank_t>(difficulty);pellet_speed=pattern==3 ? 20 : -4;
-        YuugenMaganPhase1 boss;enter_final(boss);Oracle ref;int ticks=0,red=126;unsigned stages=1;
+        YuugenMaganPhase1 boss;enter_final(boss);Oracle ref;int ticks=0;const int red=126;unsigned stages=1;
         auto &pool=const_cast<MissilePool&>(boss.missiles());pool.add(300,200,0,0);
         initialize_irand(881);const int random=irand();initialize_irand(881);
         const int intervals[]={24,14,10,8};const int interval=intervals[difficulty];
@@ -120,20 +127,73 @@ void cycles()
             if(old_stage==8 && ref.stage==9) assert(ref.radius==115 && ref.angle==161 && !ref.frame && ref.put_count==2);
             if(s.phase==10) {
                 assert(!p.visible && p.repeat && pool.alive_count()==1);
-                const int next_red=signed_byte(red+63);
                 for(int t=1;t<=70;++t) {Pellets.init();boss.update();assert(boss.state().visual.color15[0]==red);}
                 for(int t=1;t<=221;++t) {Pellets.init();boss.update();}
                 assert(boss.state().phase==12);
                 for(int t=1;t<=70;++t) {
-                    Pellets.init();boss.update();assert(boss.state().visual.color15[0]==signed_byte(red+t-t/10));
+                    Pellets.init();boss.update();assert(boss.state().visual.color15[0]==red);
                 }
-                red=next_red;assert(boss.state().phase==13 && !boss.state().checkpoint && boss.state().visual.color15[0]==red);
+                assert(boss.state().phase==13 && !boss.state().checkpoint && boss.state().visual.color15[0]==red);
                 assert(boss.state().visual.color15[1]==0 && boss.state().visual.color15[2]==5);
                 ref.rebuilt();same(boss.state().pentagram.corners,ref.corners);
             }
         }
-        assert((stages&1023)==1023 && red==122 && irand()==random);
+        assert((stages&1023)==1023 && irand()==random);
     }
+}
+void stable_final_palette()
+{
+    rank=RANK_NORMAL;invincible=true;player_is_hit=false;
+    YuugenMaganPhase1 boss;enter_final(boss);const auto &s=boss.state();
+    const auto blocks=test_heap_count,bytes=test_heap_bytes,objects=test_obj_attempts;
+    YuugenMaganCombatView view;camera.snap_center();assert(view.begin());
+    u16 actor_colors[48],hud_colors[32],background_colors[2][208];
+    std::copy(SPRITE_PALETTE,SPRITE_PALETTE+48,actor_colors);
+    std::copy(SPRITE_PALETTE+80,SPRITE_PALETTE+112,hud_colors);
+    const auto heap=test_heap_attempts;
+    auto publish=[&](const YuugenMaganPhase1State &state) {
+        const auto before=state;
+        canvas_begin_frame();canvas_playfield_clip(true);assert(view.compose(state,&boss.missiles()));canvas_playfield_clip(false);
+        canvas_buffer_prepare();REG_VCOUNT=192;assert(view.present());
+        assert(!std::memcmp(&before,&state,sizeof(state)));
+        assert(test_heap_attempts==heap && test_obj_attempts==objects);
+        assert(std::equal(std::begin(actor_colors),std::end(actor_colors),SPRITE_PALETTE));
+        assert(std::equal(std::begin(hud_colors),std::end(hud_colors),SPRITE_PALETTE+80));
+    };
+    // Existing independent GPU tests verify the mixture/flash math. Here retain
+    // both complete palette states across actual final-attack/reassembly cycles.
+    for(bool flash:{false,true}) {
+        auto probe=s;probe.flash=flash;publish(probe);
+        std::copy(BG_PALETTE,BG_PALETTE+208,background_colors[int(flash)]);
+        assert(BG_PALETTE[15]==RGB15(31,0,10)); // source RGB4 red-clamp/green0/blue5
+    }
+    assert(background_colors[0][1]!=background_colors[1][1] && background_colors[0][11]!=background_colors[1][11]);
+    initialize_irand(871);const int random=irand();initialize_irand(871);
+    int ticks=0,assembly=0,rise=0,flashes=0;const int score=stage_score;
+    do {
+        assert(++ticks<6000);Pellets.init();
+        // Real orb contact, followed by the full grace/eye-change sequence.
+        if(ticks==1) orb_set_position(80,128);
+        boss.update();orb_set_position(10000,10000);
+        if(s.phase==10) ++assembly;
+        if(s.phase==12) ++rise;
+        if(s.flash) ++flashes;
+        if(s.phase!=13 || s.health.invincible || ticks%31==0) {
+            publish(s);
+            assert(std::equal(std::begin(background_colors[int(s.flash)]),std::end(background_colors[int(s.flash)]),BG_PALETTE));
+        }
+        assert(s.visual.color15_override && s.visual.color15[0]==126 && !s.visual.color15[1] && s.visual.color15[2]==5);
+        assert(s.health.hp==15 && stage_score==score+5000 && !s.checkpoint);
+    } while(s.pentagram.slams<2 || s.phase!=13);
+    publish(s);assert(std::equal(std::begin(background_colors[0]),std::end(background_colors[0]),BG_PALETTE));
+    assert(assembly==140 && rise==140 && flashes && !s.health.invincible && irand()==random);
+    const auto frozen=s;assert(view.compose(s,&boss.missiles()) && view.compose(s,&boss.missiles()));
+    assert(!std::memcmp(&frozen,&s,sizeof(s)));
+    view.end();assert(test_heap_count==blocks && test_heap_bytes==bytes && test_obj_attempts==objects);
+    // A fresh entry still performs the original initial recoloring.
+    enter_final(boss);assert(s.visual.color15[0]==126 && !s.pentagram.repeat);
+    camera.snap_center();load_boss_background();boss_render_hide();boss_render_frame();
+    std::puts("YuugenMagan final palette: real hit/flash/eye switch plus two complete reassembly/rise loops retain all208 background entries (including mixtures), original initial red transition, fixed actor/HUD colors, unchanged score/grace/RNG and no new renderer allocations passed");
 }
 void eyes()
 {
@@ -187,6 +247,6 @@ void eyes()
 void test_yuugenmagan_phase13()
 {
     const auto difficulty=rank;const bool inv=invincible;const int score=stage_score,speed=pellet_speed;
-    cycles();eyes();rank=difficulty;stage_score=score;pellet_speed=speed;player_initialize();orb_initialize();shots_initialize();Pellets.init();invincible=inv;player_is_hit=false;
-    std::puts("YuugenMagan final attack: all-rank source spin/grow/slam/pellet oracle, immediate handoffs/radius115, endpoint collision samples, signed palette wraps/reassembly, five eye switches/double locks and HP0 priority boundary passed");
+    stable_final_palette();cycles();eyes();rank=difficulty;stage_score=score;pellet_speed=speed;player_initialize();orb_initialize();shots_initialize();Pellets.init();invincible=inv;player_is_hit=false;
+    std::puts("YuugenMagan final attack: all-rank source spin/grow/slam/pellet oracle, immediate handoffs/radius115, endpoint collision samples, stable final palette through four reassemblies, five eye switches/double locks and HP0 priority boundary passed");
 }

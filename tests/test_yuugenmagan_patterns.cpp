@@ -4,6 +4,7 @@
 #include <cassert>
 #include <cstdio>
 #include <cstring>
+#include <iterator>
 #include "yuugenmagan_fixture.hpp"
 #include "main/math/trig.hpp"
 #include "main/random.hpp"
@@ -79,11 +80,12 @@ void transition_flash()
 {
     rank=RANK_NORMAL;
     for(int phase:{2,4,6,8,10,12}) for(bool repeat:{false,true}) {
-        if(repeat && phase!=10) continue;
+        if(repeat && phase!=10 && phase!=12) continue;
         YuugenMaganPhase1 boss;yuugenmagan_enter(boss,phase);
         auto &s=const_cast<YuugenMaganPhase1State&>(boss.state());
         s.health.invincible=s.health.flashing=true;s.pentagram.repeat=repeat;
         const int hp=s.health.hp,score=stage_score;
+        int color15[3];std::copy(s.visual.color15,s.visual.color15+3,color15);
         for(int tick=1;tick<=70;++tick) {
             // Probe upload and skipped-upload frames independently; completion
             // uploads the normal palette even though frame70 skips recoloring.
@@ -91,6 +93,7 @@ void transition_flash()
             boss.update(true);
             assert(s.flash==(tick==10));
             assert(s.health.hp==hp && s.health.invincible && s.health.flashing && stage_score==score);
+            if(repeat) assert(std::equal(std::begin(color15),std::end(color15),s.visual.color15));
             assert(tick<70 ? s.phase==phase && s.frame==tick : s.phase==phase+1 && !s.frame);
         }
     }
@@ -110,7 +113,7 @@ void transition_flash()
     }
     assert(boss.state().phase==5 && !boss.state().frame);boss.update();assert(!boss.state().flash);
     orb_set_position(10000,10000);
-    std::puts("YuugenMagan flash: normal palette on source upload/completion frames in all six eye shifts (including repeated phase10), untouched hit grace and real pre-timeout orb hit passed");
+    std::puts("YuugenMagan flash: normal palette on source upload/completion frames in all six eye shifts (including repeated phases10/12), untouched hit grace and real pre-timeout orb hit passed");
 }
 void spray()
 {
