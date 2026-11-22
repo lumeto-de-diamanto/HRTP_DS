@@ -7,6 +7,7 @@ struct MimaPoint { int x=0,y=0; };
 struct MimaParticle { int x=0,y=0,vx=0,vy=0;bool alive=false; };
 struct MimaPillar {
     int time=128,center_x=0,radius=0,height=0;
+    int interpolation=0; // visual-only updates since the last authored8-frame step
     bool ray=false;
 };
 struct MimaPhase1State {

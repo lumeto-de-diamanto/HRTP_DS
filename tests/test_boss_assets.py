@@ -197,7 +197,10 @@ class BossAssetTests(unittest.TestCase):
                     page[y] = body[0][row][:]
             if frame >= 42:
                 for y in range(64):
-                    page[y+48] = [cels[frame-42][y][x] or page[y+48][x] for x in range(128)]
+                    # CAST replaces the complete source section, including its
+                    # transparent pixels where the old lowered arm used to be.
+                    # Meteor overlays retain the approved composition unchanged.
+                    page[y+48] = cels[0][y][:] if frame == 42 else [cels[frame-42][y][x] or page[y+48][x] for x in range(128)]
             half = shrink_image(page, 'dither')
             if frame >= 42:
                 # Independent per-position oracle, not the converter helper:
@@ -216,6 +219,9 @@ class BossAssetTests(unittest.TestCase):
                 self.assertTrue(any(p for row in half[64:80] for p in row), 'body below row64 must survive')
                 self.assertFalse(any(p for row in half[80:] for p in row), 'lower OBJ padding must be transparent')
         self.assertGreater(restored, 0, 'fixture must actually exercise shimmer repair')
+        erased = [(x, y) for y in range(64) for x in range(128)
+                  if body[0][48+y][x] and not cels[0][y][x]]
+        self.assertTrue(erased, 'cast fixture must exercise stale lowered-arm removal')
 
     def test_independent_boss_arrow_pixels_and_converter(self):
         rows = ('00000000', '00000000', '00000000', '33330000',

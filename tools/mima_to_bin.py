@@ -56,12 +56,18 @@ def build(packfile: Path, background: Path) -> bytes:
             page[80 + extent - row] = still[0][159 - row][:]
         frames.append(page)
     frames.append([row[:] for row in still[0]] + [[0] * 128 for _ in range(32)])
-    for cel in anim:
+    for index, cel in enumerate(anim):
         page = [row[:] for row in frames[41]]
         for y, row in enumerate(cel):
-            for x, pixel in enumerate(row):
-                if pixel:
-                    page[48 + y][x] = pixel
+            if index == 0:
+                # CAST is a replacement body section: its alpha deliberately
+                # removes the still cel's lowered arm/ribbon. Alpha-over leaves
+                # that old arm behind, making three. No hand-authored mask.
+                page[48 + y] = row[:]
+            else:
+                for x, pixel in enumerate(row):
+                    if pixel:
+                        page[48 + y][x] = pixel
         frames.append(page)
     payload = bytearray()
     base = frames[41]

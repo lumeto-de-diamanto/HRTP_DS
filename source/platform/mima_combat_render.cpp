@@ -88,6 +88,7 @@ bool MimaCombatView::compose(const MimaPhase1State &s,const MissilePool &missile
     if(!active_ || defeated_ || s.image<0 || s.image>=47 || s.darkness<0 || s.darkness>16 || s.darkness%4 ||
        s.flash_darkness<0 || s.flash_darkness>16 || s.flash_darkness%4 ||
        s.square_count<0 || s.square_count>2) return false;
+    for(const auto &p:s.pillars) if(p.interpolation<0 || p.interpolation>7) return false;
     image_=s.image;left_=s.entity.left;top_=s.entity.top;darkness_=s.darkness;flash_=s.flash;
     flash_mode_=flash_ ? 1+s.flash_darkness/4 : 0;
     const auto *colors=override_colors ? override_colors : Mima_palette_fx[darkness_/4][flash_mode_];
@@ -102,11 +103,14 @@ bool MimaCombatView::compose(const MimaPhase1State &s,const MissilePool &missile
         if(m.visible) canvas_put_indexed(camera.x(m.draw_x),Camera::y(m.draw_y),8,8,Missile_pixels[m.cel],palette);
     }
     for(const auto &p:s.pillars) {
-        if(p.radius) circle(p.center_x,p.radius,ink);
+        if(p.radius) circle(p.center_x,p.radius-p.interpolation,ink);
         if(p.ray) line({320,200},{p.center_x,400},colors[1]);
         // The larger stamp doesn't erase the first cap in the source. Keep its
         // ink until the whole pillar vanishes, without unsafe bottom VRAM writes.
-        if(p.height) { pillar(p.center_x,32,colors[10]);if(p.height>32) pillar(p.center_x,p.height,colors[10]); }
+        if(p.height) {
+            const int height=p.height+p.interpolation*16; // intended two8px source segments per update
+            pillar(p.center_x,32,colors[10]);if(height>32) pillar(p.center_x,height,colors[10]);
+        }
     }
     u16 laser_ink=ink;
     for(const auto &laser:s.lasers) shootout_laser_visit(laser,laser_pixels,&laser_ink);

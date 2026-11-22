@@ -219,11 +219,33 @@ static void health_and_handoff()
     boss.reset();s.pattern=3;
     for(int i=1;i<=52;++i) boss.update(i==49);
     assert(s.flash && s.flash_darkness==4 && s.darkness==4);
-    boss.update();assert(!s.flash && !s.flash_darkness && !s.darkness);
+    boss.update();assert(!s.flash && !s.flash_darkness && s.darkness==4);
     boss.reset();for(int i=0;i<12;++i) boss.update(true);
     for(int i=0;i<500 && !s.checkpoint;++i) boss.update(true);
     assert(s.checkpoint && s.health.hp==0 && stage_score<50000+12*5000); // no fake clear bonus
     std::puts("Mima handoff: prior-orb/reflection/single5000 hit, hit flash/grace, six-HP finish-current-pattern, boundary hit deferral,99 idle, exact52-frame spread-in, zero-HP safety and frozen phase3 checkpoint without defeat bonus passed");
+}
+
+static void cumulative_darkness()
+{
+    rank=RANK_NORMAL;orb={10000,10000,0};invincible=true;
+    for(int direction:{0,1}) for(int damage:{0,49,84,115,146}) {
+        roll=direction;MimaPhase1 boss;boss.reset();auto &s=const_cast<MimaPhase1State&>(boss.state());s.pattern=3;
+        stage_score=0;spawns.clear();sounds.clear();
+        for(int frame=1;frame<=176;++frame) {
+            boss.update(frame==damage);
+            const int expected=frame<52 ? 0 : frame<83 ? 4 : frame<114 ? 8 : frame<145 ? 12 : frame<176 ? 16 : 0;
+            assert(s.darkness==expected);
+            assert(s.health.hp==(damage && frame>=damage ? 11 : 12));
+            assert(stage_score==(damage && frame>=damage ? 5000 : 0));
+            assert(s.health.invincible==(damage && frame>=damage && frame<=damage+40));
+            assert(s.frame==(frame==176 ? 0 : frame<52 ? frame : 1+(frame-52)%31));
+        }
+        assert(spawns.size()==32 && s.pattern==0 && !s.darkness && !s.flash_darkness);
+        assert(s.flash==(damage==146)); // recent damage still flashes after the hop's normal-light restore
+        boss.reset();assert(!boss.state().darkness && !boss.state().flash);
+    }
+    std::puts("Mima darkening: both hop directions, four cumulative4/8/12/16 steps, no periodic/hit/grace-expiry restores, unchanged176-update pattern/32 chase pellets/score/grace and final/reset restoration passed");
 }
 
 static void second_block()
@@ -250,6 +272,7 @@ static void second_block()
                 else if(age<11) assert(p.radius==120-age*8 && p.ray && !p.height);
                 else if(age<13) assert(!p.radius && !p.ray && p.height==(age==11?32:160));
                 else assert(p.time==-9999 && !p.radius && !p.ray && !p.height);
+                assert(p.interpolation==((p.radius || p.height) ? (tick-first[i])%8 : 0));
             }
             assert(s.frame==(tick==351?0:tick) && !s.checkpoint && s.health.hp==6);
         }
@@ -367,4 +390,4 @@ static void defeat_timing()
     std::puts("Mima defeat timing: all400 orb heights, initial scroll-reset wait, two-pixel line expansion, seven-frame RGB4 whiteout,79-frame five-frame white-in cadence, no final-iteration extra waits, guarded projectile cleanup and frozen checkpoint passed");
 }
 
-int main() { missiles();particles();patterns();health_and_handoff();second_block();defeat_timing(); }
+int main() { missiles();particles();patterns();health_and_handoff();cumulative_darkness();second_block();defeat_timing(); }

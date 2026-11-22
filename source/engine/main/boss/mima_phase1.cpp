@@ -130,13 +130,13 @@ void MimaPhase1::hit(bool bomb_damage)
     if(boss_hit_update(s.health,s.entity,5000,s.entity.left+16,s.entity.top+48,112,64,bomb_damage)) {
         hit_clock_=0;s.flash=true;s.flash_darkness=0;
     }
-    // Mima's hops depend on the source's otherwise unwanted periodic palette
-    // restore. Keep it LOCAL to Mima; do not reintroduce it to approved bosses.
+    // Restore damage-flash colors only. The hop's cumulative darkness must
+    // survive both hit-grace expiry and the source's free-running hit clock.
     if(s.health.invincible && hit_clock_<40) {
         if(hit_clock_%4==2) { s.flash=true;s.flash_darkness=0; }
         // Source immediately restores at hit frame0 as well as4/8/etc.
-        else if(hit_clock_%4==0) { s.flash=false;s.darkness=0;s.flash_darkness=0; }
-    } else if(hit_clock_>40) { s.flash=false;s.darkness=0;s.flash_darkness=0;hit_clock_=0; }
+        else if(hit_clock_%4==0) { s.flash=false;s.flash_darkness=0; }
+    } else if(hit_clock_>40) { s.flash=false;s.flash_darkness=0;hit_clock_=0; }
     if(s.hp_displayed>s.health.hp) s.hp_displayed=s.health.hp;
 }
 
@@ -165,6 +165,7 @@ void MimaPhase1::pillars()
     for(int i=0;i<8;++i) {
         auto &p=s.pillars[i];
         if(f%8==i && f>100+i*20) {
+            p.interpolation=0;
             if(p.time>32) p.time-=8;
             if(p.time>32) { p.radius=p.time;p.ray=true; }
             else if(p.time>16) {
@@ -179,6 +180,10 @@ void MimaPhase1::pillars()
                 Pellets.add_group(s.entity.left+64,s.entity.top+80,PG_3_SPREAD_WIDE_AIMED,36);
                 p.height=0;p.time=-9999;
             }
+        } else if(p.radius || p.height) {
+            // Presentation alone advances between authored keyframes. Collision,
+            // sounds, RNG, pellet emissions and the pattern end stay8-frame gated.
+            ++p.interpolation;
         }
         if(p.time!=-9999) done=false;
     }

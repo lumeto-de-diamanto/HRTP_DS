@@ -455,6 +455,8 @@ void observe()
     if(mode==0 && ticks==260) test_keys_down=KEY_START;
     if(mode==0 && ticks==1500) test_keys_down=KEY_SELECT;
 }
+
+#include "test_mima_visual_fixes.cpp"
 }
 
 void test_mima_phase1_review()
@@ -520,7 +522,7 @@ void test_mima_phase1_review()
         assert(test_obj_count==79 && test_obj_used==27840 && test_obj_attempts==objects);
         assert(!video_bomb_effect_active() && test_objs[40].hidden && test_objs[41].hidden && test_objs[17].hidden);
     }
-    check_second_effects();check_death_renderer();check_defeat_renderer();
+    check_second_effects();check_mima_visual_fixes();check_death_renderer();check_defeat_renderer();
     {
         const int score=stage_score,high=hiscore,bombs=rem_bombs,speed=pellet_speed;
         const auto timer=stage_timer;
