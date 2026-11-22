@@ -29,9 +29,6 @@ class KikuriView {
     bool shrouded_=false,clear_canvas_=false;
     bool active_=false,installed_=false,defeated_=false;
     unsigned signatures_=0,sprites_=0;
-    struct RippleCache {int generation=-1,left=0,frame=1;};
-    RippleCache ripples_[KIKURI_TEAR_COUNT]{};
-    void ripple_stamp(u8 *pixels,int left,int column,int phase);
     void ripple(int index,const KikuriTear &tear);
     void colors(int white,int inversion=0,int lightball=0);
     bool publish_palette();

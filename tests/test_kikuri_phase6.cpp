@@ -10,6 +10,7 @@
 #include "main/player/orb.hpp"
 #include "main/player/player.hpp"
 #include "main/player/shot.hpp"
+#include "kikuri_visual_oracle.hpp"
 
 rank_t rank=RANK_NORMAL;
 int stage_score=0;
@@ -137,6 +138,14 @@ static void cycles()
             for(size_t i=0;i<want.size();++i) {
                 const auto &a=requests[old_requests+i],&b=want[i];
                 assert(!std::memcmp(&a,&b,sizeof(a)));
+                if(b.group==PG_1_AIMED || b.motion==PM_GRAVITY) {
+                    bool aligned=false;
+                    for(int soul=0;soul<2;++soul) {
+                        const auto visible=kikuri_visual_soul(s,soul);
+                        aligned|=b.x==visible.left+12 && b.y==visible.top+12;
+                    }
+                    assert(aligned); // pre-move helper vs post-move rain origins
+                }
             }
             assert(std::equal(want_sounds.begin(),want_sounds.end(),sounds.begin()+old_sounds));
             for(int i=0;i<2;++i) assert(!std::memcmp(&s.souls[i],&expected.souls[i],sizeof(KikuriSoul)));
@@ -186,4 +195,34 @@ static void hits()
     enter(boss);s.health.hp=0;boss.update();assert(s.checkpoint && s.health.hp==0 && stage_score==0);
     std::puts("Kikuri phase6 contacts: real sixHP continuation, original disc orb bug/reflection/7000 hits/all41-frame grace periods, shot immunity, immediate lethal freeze/no bonus, occupied laser refusal still consumes RNG/SFX and inherited zeroHP safety passed");
 }
-int main() {cycles();hits();}
+static void rain_parity()
+{
+    for(int difficulty=0;difficulty<4;++difficulty) {
+        rank=rank_t(difficulty);KikuriPhase1 prefix;enter(prefix);
+        for(int ticks=0;prefix.state().pattern!=2;++ticks) {
+            assert(ticks<1200);prefix.update();prefix.update_lasers();
+        }
+        for(int lock:{0,1}) {
+            auto boss=prefix;auto &s=const_cast<KikuriPhase1State&>(boss.state());
+            for(int i=0;i<2;++i) {
+                s.souls[i].lock=lock;s.souls[i].left=i ? 576 : 32;s.souls[i].top=64;s.soul_motion[i]={};
+            }
+            int aligned=0;
+            for(int f=1;f<=251;++f) {
+                requests.clear();boss.update();
+                for(const auto &p:requests) if(p.group==PG_1_AIMED || p.motion==PM_GRAVITY) {
+                    bool found=false;
+                    for(int i=0;i<2;++i) {
+                        const auto visible=kikuri_visual_soul(s,i);
+                        found|=p.x==visible.left+12 && p.y==visible.top+12;
+                    }
+                    assert(found);++aligned;
+                }
+                boss.update_lasers();
+            }
+            assert(aligned>20);
+        }
+    }
+    std::puts("Kikuri visual origins: both inherited lock parities/all ranks at arena clamps, pre-move helper shots and post-move rain meet visible souls without altering requests passed");
+}
+int main() {cycles();hits();rain_parity();}

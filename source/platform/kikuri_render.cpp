@@ -12,9 +12,21 @@ namespace {
 constexpr unsigned source=80,indices=source+128000,signatures=indices+61440;
 unsigned word(const u8 *p) { return p[0]|(p[1]<<8); }
 unsigned dword(const u8 *p) { return word(p)|(word(p+2)<<16); }
-constexpr int ripple_w=48,ripple_h=24,ripple_size=ripple_w*ripple_h;
+constexpr int ripple_w=40,ripple_h=24,ripple_size=ripple_w*ripple_h;
 static_assert(KIKURI_SOUL_OBJ_BYTES<=4096);
 static_assert(KIKURI_TEAR_COUNT*ripple_size<=(256*256-256*192)*2);
+int motion_coordinate(int from,int to,const KikuriMotion &m)
+{
+    if(!m.active || m.duration<1 || m.duration>4 || m.frame<0 || m.frame>m.duration) return to;
+    const int n=from*(m.duration-m.frame)+to*m.frame;
+    return n/m.duration-(n<0 && n%m.duration!=0);
+}
+KikuriSoul visual_soul(const KikuriPhase1State &s,int i)
+{
+    auto soul=s.souls[i];const auto &m=s.soul_motion[i];
+    if(m.active) {soul.left=motion_coordinate(m.from_left,m.to_left,m);soul.top=motion_coordinate(m.from_top,m.to_top,m);}
+    return soul;
+}
 void laser_pixels(int left,int y,uint16_t dots,void *context)
 {
     const u16 ink=*static_cast<const u16*>(context);const int base=left&~7;
@@ -101,7 +113,6 @@ bool KikuriView::begin()
     std::memset(changed_rows_,0,sizeof(changed_rows_));
     colors(0);
     if(!canvas_buffer_begin(memory_+65536)) {end();return false;}
-    for(auto &ripple:ripples_) ripple=RippleCache{};
     boss_render_hide();oamSetHidden(&oamMain,BOSS_OAM_SLOT+1,true);
     active_=true;return true;
 }
@@ -171,7 +182,7 @@ void KikuriView::prepare_combat(const KikuriPhase1State &state)
     if(!active_ || defeated_) return;
     if(shrouded_) {canvas_clear();shrouded_=false;}
     colors(state.flash?15:0,0,view_clamp(state.lightball_step,0,5));
-    for(int i=0;i<2;++i) souls_[i]=state.souls[i];
+    for(int i=0;i<2;++i) souls_[i]=visual_soul(state,i);
 }
 bool KikuriView::present_combat(int death_shake)
 {
@@ -199,11 +210,13 @@ void KikuriView::draw_combat(const KikuriPhase1State &state)
     // Source updates tears before souls, and the global lasers after the boss.
     for(int i=0;i<KIKURI_TEAR_COUNT;++i) {
         const auto &tear=state.tears[i];
-        if(tear.frame==1 && tear.visible) sprite(1,0,(tear.left/8)*8,tear.top);
+        const auto &m=state.tear_motion[i];
+        if(tear.frame==1 && tear.visible) sprite(1,0,
+            m.active ? motion_coordinate(m.from_left,m.to_left,m) : tear.left,
+            m.active ? motion_coordinate(m.from_top,m.to_top,m) : tear.top);
         else if(tear.frame>=2 && tear.frame<75) ripple(i,tear);
     }
-    for(const auto &soul:state.souls) if(soul.visible)
-        soul_cutout(soul);
+    for(int i=0;i<2;++i) if(state.souls[i].visible) soul_cutout(visual_soul(state,i));
     u16 ink=palette_[10];
     for(const auto &laser:state.lasers) shootout_laser_visit(laser,laser_pixels,&ink);
 }
@@ -222,7 +235,7 @@ void KikuriView::upload_soul(u16 *target,int cel,int clip_rows)
 void KikuriView::soul_cutout(const KikuriSoul &soul)
 {
     if(soul.shown_image<0 || soul.shown_image>=3) return;
-    const int left=camera.x((soul.left/8)*8),top=Camera::y(soul.top);
+    const int left=camera.x(soul.left),top=Camera::y(soul.top);
     if(!view_visible(left,top,16,16)) return;
     const u8 *pixels=data_+sprites_+soul.shown_image*256;
     // Tears/ripples/sparkles were put BEFORE the souls; lasers/pellets AFTER.
@@ -245,7 +258,7 @@ void KikuriView::present_souls()
 {
     bool visible=false;
     for(const auto &soul:souls_) visible|=soul.visible && soul.shown_image>=0 && soul.shown_image<3 &&
-        view_visible(camera.x((soul.left/8)*8),Camera::y(soul.top),16,16);
+        view_visible(camera.x(soul.left),Camera::y(soul.top),16,16);
     if(visible && !souls_uploaded_) {
         for(int cel=0;cel<3;++cel) upload_soul(boss_gfx()+cel*64,cel);
         souls_uploaded_=true;
@@ -259,7 +272,7 @@ void KikuriView::present_souls()
     }
     for(int i=0;i<2;++i) {
         const auto &soul=souls_[i];const int cel=soul.shown_image;
-        const int x=camera.x((soul.left/8)*8),y=Camera::y(soul.top);
+        const int x=camera.x(soul.left),y=Camera::y(soul.top);
         const bool show=soul.visible && cel>=0 && cel<3 && view_visible(x,y,16,16);
         u16 *gfx=boss_gfx()+(show ? cel*64 : 0);
         if(show && y<UPPER_HUD_H) {
@@ -274,41 +287,29 @@ void KikuriView::present_souls()
     }
     soul_actor_priority(visible ? OAM_PRIORITY_GAMEPLAY+1 : OAM_PRIORITY_GAMEPLAY);
 }
-void KikuriView::ripple_stamp(u8 *pixels,int left,int column,int phase)
-{
-    const int base=((left-32)/16)*16,x=left+column*16;
-    const int offset=phase==0 || phase>=10 ? 0 : phase<=5 ? 8*(phase-1) : 8*(9-phase);
-    const int top=16-offset/2,clear_x=((x/16)*16-base)/2;
-    const int clear_w=(((x+31)/16)*16-(x/16)*16)/2;
-    // Match the source EGC word-rounded unput, followed by byte-aligned ink.
-    // This retains its characteristic empty inside stripes at unaligned X.
-    for(int y=0;y<8;++y) std::memset(pixels+(top+y)*ripple_w+clear_x,0,clear_w);
-    const int cel=phase==0 || (phase>=5 && phase<=9) ? 0 : phase<5 ? 1 : 3;
-    const auto *src=data_+sprites_+960+cel*64;
-    const int draw_x=((x/8)*8-base)/2;
-    for(int y=0;y<8;++y) for(int dx=0;dx<8;++dx) if(src[y*8+dx])
-        pixels[(top+y)*ripple_w+draw_x+dx]=src[y*8+dx];
-}
 void KikuriView::ripple(int index,const KikuriTear &tear)
 {
     // Rows192..255 of the leased canvas RAM are never drawn or DMA-published.
-    // Keep10 independent indexed histories there:11,520 bytes, no new lease.
+    // Recompose from the supplied cap/fill tiles, not destructive VRAM history:
+    // word-rounded erases used to remove strips from neighbouring columns.
     auto *pixels=reinterpret_cast<u8*>(memory_+65536+256*192)+index*ripple_size;
-    auto &cache=ripples_[index];
-    if(cache.generation!=tear.generation || cache.left!=tear.left || cache.frame>tear.frame) {
-        std::memset(pixels,0,ripple_size);cache={tear.generation,tear.left,1};
-    }
-    while(cache.frame<tear.frame) {
-        const int stage=++cache.frame/5;
-        if(stage<=10) ripple_stamp(pixels,tear.left,0,stage);
-        if(stage>=2 && stage<=12) {
-            ripple_stamp(pixels,tear.left,-1,stage-2);ripple_stamp(pixels,tear.left,1,stage-2);
+    std::memset(pixels,0,ripple_size);
+    for(int column=-2;column<=2;++column) {
+        const int age=tear.frame-std::abs(column)*10;
+        if(age<(column ? 0 : 2) || age>=50) continue;
+        const int phase=age/5,cel=phase>=1 && phase<=4 ? 1 : 0;
+        auto surface=[](int phase) {return phase<=4 ? 392-phase*8 : 320+phase*8;};
+        const int start=phase ? phase*5 : column ? 0 : 2,duration=(phase+1)*5-start;
+        // LOW has8 transparent source rows; HIGH starts at its top. Interpolate
+        // the surface, not their different sprite origins, across the crest.
+        const int top=(surface(phase)*duration+(surface(phase+1)-surface(phase))*(age-start))/(duration*2)
+            -(cel ? 0 : 4)-176;
+        for(int y=top;y<ripple_h;++y) for(int x=0;x<8;++x) {
+            const int tile=y<top+8 ? cel : 2; // original C_RIPPLE_FILLED, never new art
+            pixels[y*ripple_w+(column+2)*8+x]=data_[sprites_+960+tile*64+((y-top)%8)*8+x];
         }
-        if(stage>=4 && stage<=14) {
-            ripple_stamp(pixels,tear.left,-2,stage-4);ripple_stamp(pixels,tear.left,2,stage-4);
-        }
     }
-    canvas_put_indexed(camera.x(((tear.left-32)/16)*16),Camera::y(352),ripple_w,ripple_h,pixels,sprite_colors_);
+    canvas_put_indexed(camera.x(tear.left-32),Camera::y(352),ripple_w,ripple_h,pixels,sprite_colors_);
 }
 bool KikuriView::sprite(int group,int cel,int left,int top)
 {

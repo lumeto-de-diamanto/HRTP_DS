@@ -96,26 +96,31 @@ void KikuriPhase1::souls()
 }
 void KikuriPhase1::tear_add(int left,int top)
 {
-    for(auto &tear:state_.tears) if(!tear.frame) {
+    for(int i=0;i<KIKURI_TEAR_COUNT;++i) if(!state_.tears[i].frame) {
+        auto &tear=state_.tears[i];
         tear.left=left;tear.top=top;tear.frame=1;tear.visible=false;++tear.generation;
+        state_.tear_motion[i]={left,top,left,top,0,2,true};
         return; // the source retains this slot's movement lock across reuse
     }
 }
 void KikuriPhase1::tears()
 {
-    for(auto &tear:state_.tears) if(tear.frame) {
+    for(int i=0;i<KIKURI_TEAR_COUNT;++i) if(state_.tears[i].frame) {
+        auto &tear=state_.tears[i];auto &motion=state_.tear_motion[i];
         if(tear.top<=384) {
             if(!tear.lock) {
+                const int left=tear.left,top=tear.top;
                 if(tear.left<32) tear.left=32;else if(tear.left>576) tear.left=576;
                 tear.top+=8;if(tear.top>400) tear.top=400;
                 tear.visible=true;tear.lock=1;
+                motion={left,top,tear.left,tear.top,0,tear.top>384 ? 1 : 2,true};
             } else tear.lock=0;
         } else {
             ++tear.frame;
             if(tear.frame<5) mdrv2_se_play(SFX_ATTACK_7); // source repeats at2/3/4
             if(!player_is_invincible() && kikuri_ripple_hits(tear.left,tear.frame,player_get_state().x_position))
                 player_is_hit=true;
-            if(tear.frame>=75) {tear.frame=0;tear.visible=false;}
+            if(tear.frame>=75) {tear.frame=0;tear.visible=false;motion.active=false;}
         }
     }
 }
@@ -196,6 +201,39 @@ void KikuriPhase1::phase6()
     }
 }
 void KikuriPhase1::update(bool bomb_damage)
+{
+    auto &s=state_;if(s.checkpoint) return;
+    const KikuriSoul previous[]={s.souls[0],s.souls[1]};
+    const bool activating=s.phase==4 && !s.soul_phase;
+    // Rain emits AFTER soul movement; tears and helper pellets emit BEFORE it.
+    const bool rain=s.phase==6 && s.pattern==2 && s.frame+1>100 && (s.frame+1)%interval_==0;
+    for(auto &m:s.soul_motion) if(m.active && m.frame<m.duration) ++m.frame;
+    for(auto &m:s.tear_motion) if(m.active && m.frame<m.duration) ++m.frame;
+    update_logic(bomb_damage);
+    for(int i=0;i<2;++i) {
+        const auto &soul=s.souls[i];auto &m=s.soul_motion[i];
+        if(!soul.visible) {m.active=false;continue;}
+        if(previous[i].lock || !soul.lock) continue; // no native put this update
+        m={rain ? soul.left : previous[i].left,rain ? soul.top : previous[i].top,
+            soul.left,soul.top,0,activating ? 4 : 2,true};
+        const int next=s.frame+1;
+        const bool helper=s.phase==6 && next%200==0;
+        const bool drop=s.phase==5 && next%for_rank(200,160,140,120)==0;
+        const bool next_rain=s.phase==6 && s.pattern==2 && next>100 && next<=251 && next%interval_==0;
+        if(drop || helper || next_rain) m.duration=1;
+        else if(!rain && s.phase==6 && s.pattern==2 && next+1>100 && next+1<=251 && (next+1)%interval_==0) {
+            // Reach a post-move rain origin on its native put, rather than
+            // snapping there on the firing frame. The next two-update move is
+            // deterministic cosine/clamp math; no gameplay update or RNG call.
+            const int dx=polar_x_fast(0,4,next+1),dy=polar_x_fast(0,2,next+1);
+            m.to_left=soul.left+(i ? -dx : dx);m.to_top=soul.top+dy;
+            if(m.to_left<32) m.to_left=32;else if(m.to_left>576) m.to_left=576;
+            if(m.to_top<64) m.to_top=64;else if(m.to_top>400) m.to_top=400;
+        }
+    }
+}
+
+void KikuriPhase1::update_logic(bool bomb_damage)
 {
     auto &s=state_;
     if(s.checkpoint) return;

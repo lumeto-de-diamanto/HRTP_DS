@@ -11,6 +11,10 @@ struct KikuriTear {
     int left=0,top=0,frame=0,lock=0,generation=0;
     bool visible=false;
 };
+struct KikuriMotion {
+    int from_left=0,from_top=0,to_left=0,to_top=0,frame=0,duration=2;
+    bool active=false; // presentation only: never replaces native entity positions
+};
 struct KikuriPhase1State {
     BossEntity entity{230,90,180,180,0,0,180,180,true}; // disc/radar, NOT collision
     BossHealth health{};
@@ -21,6 +25,7 @@ struct KikuriPhase1State {
     KikuriSoul souls[2]{};
     KikuriTear tears[KIKURI_TEAR_COUNT]{};
     ShootoutLaser lasers[SHOOTOUT_LASER_COUNT]{};
+    KikuriMotion soul_motion[2]{},tear_motion[KIKURI_TEAR_COUNT]{};
 };
 
 // b15j.cpp phases2..6. Caller updates before moving the orb. Preserve the
@@ -33,6 +38,7 @@ class KikuriPhase1 {
     unsigned char angle_=0,drift_=0;
     int interval_=1,distance_=90,hit_clock_=0,laser_range_=0;
     bool phase4_=false,phase5_=false,phase6_=false;
+    void update_logic(bool bomb_damage);
     void spiral();
     void rings();
     void soul_move(int index,int dx,int dy);

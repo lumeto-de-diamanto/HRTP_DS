@@ -4,6 +4,7 @@
 #include <cassert>
 #include <cstdio>
 #include <cstring>
+#include <cmath>
 #include <fstream>
 #include <iterator>
 #include <string>
@@ -23,6 +24,10 @@
 #include "main/stage/item.hpp"
 #include "main/stage/timer.hpp"
 #include "main/boss/singyoku.hpp"
+#include "main/random.hpp"
+#include "kikuri_visual_oracle.hpp"
+
+extern bool invincible;
 
 namespace {
 u16 actor_palette[16]{};
@@ -72,34 +77,25 @@ void match(const std::vector<u8> &source,const KikuriPhase1State &state,bool ind
     assert(std::equal(actor_palette,actor_palette+16,SPRITE_PALETTE));
 }
 void ripple_oracle(std::vector<u8> &world,const std::vector<u8> &sprites,int left,int age) {
-    auto stamp=[&](int dx,int phase) {
-        const int x=left+dx,offset=phase==0 || phase==10 ? 0 : phase<=5 ? (phase-1)*8 : (9-phase)*8;
-        const int top=16-offset/2,from=(x&~15)/2,to=((x+31)&~15)/2;
-        for(int y=top;y<top+8;++y) for(int px=from;px<to;++px) world[y*320+px]=0;
-        const int cel=phase==0 || (phase>=5 && phase<=9) ? 0 : phase<5 ? 1 : 3;
-        for(int y=0;y<8;++y) for(int px=0;px<8;++px) {
-            const int p=sprites[960+cel*64+y*8+px];
-            if(p) world[(top+y)*320+(x&~7)/2+px]=p;
+    // Independent source-cel reconstruction, not destructive retained VRAM.
+    // Surface anchors account for LOW's eight transparent source rows, so the
+    // HIGH->LOW swap at the crest cannot produce an artificial extra rise.
+    std::fill(world.begin(),world.end(),0);
+    const int surface[]={392,384,376,368,360,360,368,376,384,392,400};
+    for(int column=-2;column<=2;++column) {
+        const int local=age-std::abs(column)*10;
+        if(local<(column ? 0 : 2) || local>=50) continue;
+        const int stage=local/5,begin=stage ? stage*5 : column ? 0 : 2;
+        const double t=double(local-begin)/((stage+1)*5-begin);
+        const int cel=stage>=1 && stage<=4 ? 1 : 0;
+        const int cap=int(std::floor((surface[stage]+t*(surface[stage+1]-surface[stage]))/2))-(cel ? 0 : 4)-176;
+        for(int y=0;y<24;++y) for(int x=0;x<8;++x) {
+            const int px=half_floor(left+column*16)+x;
+            if(px<0 || px>=320 || y<cap) continue;
+            const int tile=y<cap+8 ? cel : 2,row=(y-cap)%8;
+            world[y*320+px]=sprites[960+tile*64+row*8+x];
         }
-    };
-    auto center=[&](int p) {stamp(0,p);};
-    auto inner=[&](int p) {stamp(-16,p);stamp(16,p);};
-    auto outer=[&](int p) {stamp(-32,p);stamp(32,p);};
-    if(age<5) center(0);
-    else if(age<10) center(1);
-    else if(age<15) {center(2);inner(0);}
-    else if(age<20) {center(3);inner(1);}
-    else if(age<25) {center(4);inner(2);outer(0);}
-    else if(age<30) {center(5);inner(3);outer(1);}
-    else if(age<35) {center(6);inner(4);outer(2);}
-    else if(age<40) {center(7);inner(5);outer(3);}
-    else if(age<45) {center(8);inner(6);outer(4);}
-    else if(age<50) {center(9);inner(7);outer(5);}
-    else if(age<55) {center(10);inner(8);outer(6);}
-    else if(age<60) {inner(9);outer(7);}
-    else if(age<65) {inner(10);outer(8);}
-    else if(age<70) outer(9);
-    else if(age<75) outer(10);
+    }
 }
 void effects_pixels(KikuriView &view,const std::vector<u8> &source,const std::vector<u8> &sprites) {
     KikuriPhase1State s{};s.lightball_step=5;
@@ -109,7 +105,7 @@ void effects_pixels(KikuriView &view,const std::vector<u8> &source,const std::ve
         s.tears[0]={left,top,1,1,++generation,true};camera.left=cam;
         std::vector<u16> expected(256*192,0);
         for(int y=0;y<8;++y) for(int x=0;x<8;++x) {
-            const int px=(left/8)*4-cam+x,py=top/2-8+y,p=sprites[768+y*8+x],raw=(p+15)&15;
+            const int px=half_floor(left)-cam+x,py=top/2-8+y,p=sprites[768+y*8+x],raw=(p+15)&15;
             if(p && px>=0 && px<256 && py>=24 && py<192)
                 expected[py*256+px]=0x8000|RGB15(component(source,raw,0,false,5)>>3,
                     component(source,raw,1,false,5)>>3,component(source,raw,2,false,5)>>3);
@@ -123,7 +119,9 @@ void effects_pixels(KikuriView &view,const std::vector<u8> &source,const std::ve
         std::vector<u8> world(320*24,0);std::vector<u16> expected(256*192,0);
         const int slot=left%10;++generation;
         for(auto &tear:s.tears) tear={};
-        for(int age=2;age<=74;++age) {
+        std::vector<int> ages;for(int age=2;age<=74;++age) ages.push_back(age);
+        ages.insert(ages.end(),{42,2,24,74,10,49,5}); // skips/backwards draws need no history
+        for(int age:ages) {
             ripple_oracle(world,sprites,left,age);
             s.tears[slot]={left,392,age,1,generation,true};
             s.flash=age%3==0;camera.left=(age*7)%65;
@@ -193,8 +191,9 @@ void effects_pixels(KikuriView &view,const std::vector<u8> &source,const std::ve
     canvas_buffer_prepare();assert(view.present_combat());
     assert(std::all_of(BG_BMP_RAM(16),BG_BMP_RAM(16)+256*192,[](u16 p) {return !p;}));
     assert(test_heap_attempts==allocations && test_obj_attempts==objects);
-    std::puts("Kikuri effects: falling tear cel and ripple ages2..74/all16 X remainders/arena/camera edges, persistent high-cel fill/word-unput stripes, palette flashes, repeated frozen draws/ten simultaneous scratch caches/reuse, independent crossed8px laser ink and complete dirty cleanup with no allocations passed");
+    std::puts("Kikuri effects: unaligned tear ink and ripple ages2..74/all16 X remainders/arena/camera edges, source cap/filled-body reconstruction without word-erase stripes, smooth wave surfaces, palette flashes, frozen draws/ten simultaneous waves/reuse, crossed8px laser ink and dirty cleanup without allocations passed");
 }
+#include "test_kikuri_smoothing.cpp"
 }
 
 void test_kikuri_render()
@@ -231,7 +230,7 @@ void test_kikuri_render()
         view.prepare_combat(state);canvas_begin_frame();canvas_playfield_clip(true);view.draw_combat(state);
         std::vector<u16> expected(256*192,0);
         for(const auto &soul:state.souls) {
-            const int left=(soul.left/8)*4-cam,y0=soul.top/2-8;
+            const int left=half_floor(soul.left)-cam,y0=soul.top/2-8;
             for(int y=0;y<16;++y) for(int x=0;x<16;++x) {
                 const int dx=left+x,dy=y0+y,p=sprites[soul.shown_image*256+y*16+x],raw=(p+15)&15;
                 if(!p || dx<0 || dx>=256 || dy<24 || dy>=192) continue;
@@ -244,7 +243,7 @@ void test_kikuri_render()
         assert(composed_souls()==expected);match(source,state);
         for(int i=0;i<2;++i) {
             const auto &obj=test_objs[BOSS_OAM_SLOT+1-i];const auto &soul=state.souls[i];
-            assert(obj.x==(soul.left/8)*4-cam && obj.y==top/2-8);
+            assert(obj.x==half_floor(soul.left)-cam && obj.y==top/2-8);
             assert(obj.hidden==!view_visible(obj.x,obj.y,16,16));
         }
     }
@@ -288,7 +287,7 @@ void test_kikuri_render()
     view.prepare_combat(state);canvas_begin_frame();view.draw_combat(state);canvas_buffer_prepare();assert(view.present_combat());
     assert(std::all_of(BG_BMP_RAM(16),BG_BMP_RAM(16)+256*192,[](u16 p) {return p==0;}));
     assert(test_objs[40].hidden && test_objs[41].hidden && test_objs[0].priority==OAM_PRIORITY_GAMEPLAY);
-    assert(test_heap_attempts==allocations);effects_pixels(view,source,sprites);view.end();
+    assert(test_heap_attempts==allocations);effects_pixels(view,source,sprites);smooth_combat(view,source,sprites);view.end();
     assert(test_heap_count==heap && test_heap_bytes==bytes && test_obj_attempts==objects && !g_canvas_target);
     assert(std::equal(bg.begin(),bg.end(),BG_BMP_RAM(4)) && std::equal(palette.begin(),palette.end(),BG_PALETTE));
     assert(std::equal(obj_palette.begin(),obj_palette.end(),SPRITE_PALETTE));

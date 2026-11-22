@@ -8,6 +8,7 @@
 #include "main/bullet/pellet.hpp"
 #include "main/player/orb.hpp"
 #include "main/player/player.hpp"
+#include "kikuri_visual_oracle.hpp"
 
 rank_t rank=RANK_NORMAL;
 int stage_score=0;
@@ -80,6 +81,10 @@ static void attacks()
                 if(f%12==0) s.image=(s.image+1)%3;
             }
             boss.update();const auto &actual=boss.state();
+            if(f%intervals[difficulty]==0) for(int i=0;i<2;++i) {
+                const auto visible=kikuri_visual_soul(actual,i);
+                assert(visible.left==souls.souls[i].left && visible.top==souls.souls[i].top);
+            }
             for(int i=0;i<2;++i) assert(!std::memcmp(&souls.souls[i],&actual.souls[i],sizeof(KikuriSoul)));
             for(int i=0;i<10;++i) {
                 const auto &a=actual.tears[i];const auto &e=tears[i];
