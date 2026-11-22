@@ -10,6 +10,20 @@
 #include <cstdlib>
 
 namespace {
+MimaPoint square_corner(const MimaPhase1State &s,int square,int corner)
+{
+    const auto &v=s.square_visual;
+    if(!v.active) return s.corners[square][corner];
+    // Eighth-angle/eighth-pixel polar interpolation, not endpoint lerp (which
+    // shrinks a rotating square). Only rendering uses these fractional angles;
+    // integer anchor frames exactly match the original trig/floor rounding.
+    const int angle8=(square ? -1 : 1)*(v.angle*8+v.turn*v.frame)+corner*64*8;
+    const unsigned wrapped=unsigned(angle8)&2047u;
+    const int a=wrapped>>3,t=wrapped&7,radius8=v.radius*8+v.growth*v.frame;
+    const int cos=Cos8(a)*(8-t)+Cos8(a+1)*t,sin=Sin8(a)*(8-t)+Sin8(a+1)*t;
+    return {s.entity.left+64+((radius8*cos)>>14),s.entity.top+80+((radius8*sin)>>14)};
+}
+
 void line(MimaPoint a,MimaPoint b,u16 ink)
 {
     int x=camera.x(a.x),y=Camera::y(a.y),tx=camera.x(b.x),ty=Camera::y(b.y);
@@ -88,13 +102,18 @@ bool MimaCombatView::compose(const MimaPhase1State &s,const MissilePool &missile
     if(!active_ || defeated_ || s.image<0 || s.image>=47 || s.darkness<0 || s.darkness>16 || s.darkness%4 ||
        s.flash_darkness<0 || s.flash_darkness>16 || s.flash_darkness%4 ||
        s.square_count<0 || s.square_count>2) return false;
+    const auto &v=s.square_visual;
+    if(v.active && (v.frame<0 || v.frame>7 || v.angle<0 || v.angle>255 || v.radius<0 || v.radius>112 ||
+        v.growth<0 || v.growth>8 || v.turn< -12 || v.turn>12)) return false;
     for(const auto &p:s.pillars) if(p.interpolation<0 || p.interpolation>7) return false;
     image_=s.image;left_=s.entity.left;top_=s.entity.top;darkness_=s.darkness;flash_=s.flash;
     flash_mode_=flash_ ? 1+s.flash_darkness/4 : 0;
     const auto *colors=override_colors ? override_colors : Mima_palette_fx[darkness_/4][flash_mode_];
     const u16 ink=colors[7];
-    if(s.squares_visible) for(int square=0;square<s.square_count;++square)
-        for(int i=0;i<4;++i) line(s.corners[square][i],s.corners[square][(i+1)%4],ink);
+    if(s.squares_visible) for(int square=0;square<s.square_count;++square) {
+        MimaPoint points[4];for(int i=0;i<4;++i) points[i]=square_corner(s,square,i);
+        for(int i=0;i<4;++i) line(points[i],points[(i+1)%4],ink);
+    }
     for(const auto &p:s.particles) if(p.alive)
         canvas_fill_rect(camera.x(p.x>>4),Camera::y(p.y>>4),1,1,ink);
     u16 palette[16];for(int i=0;i<16;++i) palette[i]=colors[(i-1)&15];

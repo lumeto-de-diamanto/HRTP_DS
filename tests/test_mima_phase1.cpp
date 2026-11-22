@@ -118,6 +118,8 @@ static void patterns()
             const size_t before=spawns.size();boss.update();
             assert(state.health.hp==12 && !state.checkpoint && !player_is_hit && !Pellets.spawn_with_cloud);
             if(pattern<3 && tick>=100 && tick%8==0) {
+                const auto &visual=state.square_visual;
+                assert(visual.active && !visual.frame && visual.angle==angle && visual.radius==radius);
                 MimaPoint old[2][4];
                 for(int square=0;square<(pattern==2?2:1);++square) for(int i=0;i<4;++i) {
                     const unsigned char a=(square?-angle:angle)+i*64;
@@ -151,7 +153,9 @@ static void patterns()
                     assert(state.corners[square][i].x==polar_x_fast(320,radius,a));
                     assert(state.corners[square][i].y==polar_y_fast(200,radius,a));
                 }
+                assert(visual.growth==radius-visual.radius);
             }
+            if(state.squares_visible) assert(state.square_visual.frame==tick%8);
             if(pattern==2 && tick==50) assert(state.image==42);
             if(pattern==3 && spawns.size()>before) {
                 const int group=int(before)/(difficulty==0?5:difficulty==1?8:difficulty==2?10:12);
@@ -168,6 +172,7 @@ static void patterns()
         }
         assert(end==(pattern==0?361:pattern==3?176:321));
         assert(state.pattern==(pattern+1)%4 && !state.squares_visible);
+        assert(!state.square_visual.active);
         if(pattern==0) assert(emitted==92 && sounds.size()==93);
         if(pattern==1) assert(missile_emissions==10 && sounds.size()==11);
         if(pattern==2) assert(emitted==144 && sounds.size()==73 && state.image==43);
@@ -301,6 +306,7 @@ static void second_block()
                 const size_t before=spawns.size();boss.update();
                 if(pattern==3 && tick==50) assert(s.image==42);
                 if(tick>=100 && tick%8==0) {
+                    const int old_angle=angle,old_radius=radius;
                     MimaPoint old[4];
                     for(int i=0;i<4;++i) old[i]={polar_x_fast(320,radius,angle+i*64),polar_y_fast(200,radius,angle+i*64)};
                     angle=(angle+(pattern==3?3:pattern==2 && tick>270?12:-12))&255;
@@ -326,10 +332,16 @@ static void second_block()
                         assert(s.corners[0][i].x==polar_x_fast(320,radius,angle+i*64));
                         assert(s.corners[0][i].y==polar_y_fast(200,radius,angle+i*64));
                     }
+                    const auto &visual=s.square_visual;
+                    assert(visual.active && !visual.frame);
+                    assert(visual.angle==(pattern==3 ? angle : old_angle) && visual.radius==(pattern==3 ? radius : old_radius));
+                    assert(visual.growth==(pattern==3 ? (radius<80 ? 8 : 0) : radius-old_radius));
                 }
+                bool laser_born=false;
                 if(pattern==3 && tick>180 && tick<300) {
                     const int i=tick%4;
                     if(!expected[i].alive) {
+                        laser_born=true;
                         ++laser_spawns;auto &l=expected[i];l={};
                         l.start_x=s.corners[0][i].x*256;l.start_y=s.corners[0][i].y*256;
                         const int a=iatan2(400-s.corners[0][i].y,player.x_position+14-s.corners[0][i].x);
@@ -337,6 +349,7 @@ static void second_block()
                         l.moveout_age=20;l.width=4;l.alive=l.damaging=true;
                     }
                 }
+                if(s.squares_visible) assert(s.square_visual.frame==(laser_born ? 0 : tick%8));
                 for(int i=0;i<10;++i) {
                     const auto &a=s.lasers[i],&e=expected[i];
                     assert(a.alive==e.alive && a.start_x==e.start_x && a.start_y==e.start_y);
@@ -347,6 +360,7 @@ static void second_block()
                 assert(s.frame==(tick==end?0:tick) && !s.checkpoint && s.health.hp==6);
             }
             assert(s.pattern==(pattern+1)%4 && !s.squares_visible && !s.square_count);
+            assert(!s.square_visual.active);
             if(pattern==1) assert(emitted==10 && sounds.size()==11);
             if(pattern==2) assert(emitted==24 && spawns.size()==96 && sounds.size()==25);
             if(pattern==3) { assert(laser_spawns>=8 && sounds.size()==1);for(int i=4;i<10;++i) assert(!s.lasers[i].alive); }

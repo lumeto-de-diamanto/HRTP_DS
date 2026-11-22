@@ -4,6 +4,10 @@
 #include "main/bullet/shootout_laser.hpp"
 
 struct MimaPoint { int x=0,y=0; };
+struct MimaSquareVisual {
+    int angle=0,radius=0,turn=0,growth=0,frame=0;
+    bool active=false; // render-only polar anchor; gameplay keeps using corners[]
+};
 struct MimaParticle { int x=0,y=0,vx=0,vy=0;bool alive=false; };
 struct MimaPillar {
     int time=128,center_x=0,radius=0,height=0;
@@ -18,6 +22,7 @@ struct MimaPhase1State {
     bool flash=false,squares_visible=false,checkpoint=false;
     int square_count=0;
     MimaPoint corners[2][4]{};
+    MimaSquareVisual square_visual{};
     MimaParticle particles[40]{};
     MimaPillar pillars[8]{};
     ShootoutLaser lasers[SHOOTOUT_LASER_COUNT]{};

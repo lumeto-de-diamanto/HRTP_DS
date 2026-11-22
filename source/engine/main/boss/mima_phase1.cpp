@@ -55,13 +55,18 @@ void MimaPhase1::squares()
     if(p==2 && f==50) { meteor_=false;s.image=42; }
     if(f<100) return;
     if(f==100) {
-        radius_=32;angle_=0;s.square_count=p==2 ? 2 : 1;
+        radius_=32;angle_=0;s.square_count=p==2 ? 2 : 1;s.square_visual={};
         speed_=p==1 ? for_rank(96,104,112,118) : for_rank(64,72,80,88);
         mdrv2_se_play(8);
     }
+    s.square_visual.frame=f%8;
     if(f%8==0) {
+        const int turn=p==0 ? (f<260 ? 12 : -12) : p==1 ? -12 : -6;
+        // Visual rotation starts on the unchanged launch corners, then reaches
+        // the next launch position over8 updates. Never move gameplay origins.
+        s.square_visual={angle_,radius_,turn,0,0,true};
         square_set(); // old corners, BEFORE this frame's rotation/growth
-        angle_=(angle_+(p==0 ? (f<260 ? 12 : -12) : p==1 ? -12 : -6))&255;
+        angle_=(angle_+turn)&255;
         if(radius_<(p==1 ? 80 : 112)) radius_+=8;
         else if(p==1) {
             if(f==224) target_left_=player_get_state().x_position;
@@ -83,10 +88,11 @@ void MimaPhase1::squares()
             }
             Pellets.spawn_with_cloud=false;
         }
+        s.square_visual.growth=radius_-s.square_visual.radius;
         square_set();s.squares_visible=true;
     }
     if(f>(p==0 ? 360 : 320)) {
-        s.squares_visible=false;s.square_count=0;s.frame=0;
+        s.squares_visible=false;s.square_count=0;s.square_visual={};s.frame=0;
         if(p==2) { meteor_=true;s.image=43; }
     }
 }
@@ -196,14 +202,17 @@ void MimaPhase1::second_squares()
     if(p==3 && f==50) { meteor_=false;s.image=42; }
     if(f<100) return;
     if(f==100) {
-        radius_=32;angle_=0;s.square_count=1;
+        radius_=32;angle_=0;s.square_count=1;s.square_visual={};
         firing_angle_=p==2 ? 128 : 0;
         speed_=p==1 ? for_rank(4,4,5,5) : p==2 ? for_rank(32,40,48,56) : for_rank(50,54,58,62);
         mdrv2_se_play(8);
     }
+    s.square_visual.frame=f%8;
     if(f%8==0) {
+        const int turn=p==3 ? 3 : p==2 && f>270 ? 12 : -12;
+        s.square_visual={angle_,radius_,turn,0,0,true};
         square_set(); // missiles/spray retain the old-corner quirk
-        angle_=(angle_+(p==3 ? 3 : p==2 && f>270 ? 12 : -12))&255;
+        angle_=(angle_+turn)&255;
         if(radius_<80) radius_+=8;
         else if(p==1 && f>180 && f%16==8) {
             int vx,vy;vector2(vx,vy,speed_,firing_angle_);
@@ -214,17 +223,24 @@ void MimaPhase1::second_squares()
             for(int i=0;i<4;++i) Pellets.add_single(s.corners[0][i].x,s.corners[0][i].y,firing_angle_,speed_);
             mdrv2_se_play(6);
         }
+        s.square_visual.growth=radius_-s.square_visual.radius;
+        if(p==3) {
+            // This pattern launches from NEW corners, unlike the other five.
+            s.square_visual.angle=angle_;s.square_visual.radius=radius_;
+            s.square_visual.growth=radius_<80 ? 8 : 0;
+        }
         square_set();s.squares_visible=true;
     }
     // Unlike the missile/spray patterns, these use the newly rotated corners.
     // Only slots0..3 are attempted; live slots refuse replacement.
     if(p==3 && f>180 && f<300) {
         const int i=f%4;
-        shootout_laser_spawn(s.lasers[i],s.corners[0][i].x,s.corners[0][i].y,
-            player_center_x()-2,player_get_state().y_position+PLAYER_H,speed_,20,4);
+        if(shootout_laser_spawn(s.lasers[i],s.corners[0][i].x,s.corners[0][i].y,
+            player_center_x()-2,player_get_state().y_position+PLAYER_H,speed_,20,4))
+            s.square_visual.frame=0; // show its exact corner on a successful launch, not a refused slot
     }
     if(f>(p==1 ? 340 : p==2 ? 370 : 300)) {
-        s.squares_visible=false;s.square_count=0;s.frame=0;
+        s.squares_visible=false;s.square_count=0;s.square_visual={};s.frame=0;
     }
 }
 
