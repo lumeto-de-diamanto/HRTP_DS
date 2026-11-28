@@ -1,6 +1,7 @@
 """Compilation reuse is content-addressed; test execution is never cached."""
 from pathlib import Path
 import os
+import re
 import subprocess
 import tempfile
 import unittest
@@ -93,6 +94,13 @@ class HostObjectCacheTests(unittest.TestCase):
 
 
 class PythonAuditTests(unittest.TestCase):
+    def test_only_three_make_test_entry_points(self):
+        root = Path(__file__).resolve().parents[1]
+        pattern = r'^([\w-]*(?:test|sanitize|check-release)[\w-]*)\s*:'
+        self.assertEqual(re.findall(pattern, (root / 'Makefile').read_text(), re.M),
+                         ['test', 'sanitize', 'check-release'])
+        self.assertEqual(re.findall(pattern, (root / 'native_audio/Makefile').read_text(), re.M), [])
+
     def test_isolated_audit_failure_is_not_ignored(self):
         failed = subprocess.CompletedProcess([], 1, 'audit output\n', 'assertion failed\n')
         with patch('run.subprocess.run', return_value=failed) as launch:

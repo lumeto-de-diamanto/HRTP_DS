@@ -17,15 +17,12 @@ ARM9 := -mthumb -mcpu=arm946e-s+nofp -DARM9 -specs=$(BLOCKSDS)/sys/crts/ds_arm9.
 LIBPATH := -L$(BLOCKSDS)/libs/libnds/lib
 HEADERS := native_audio/format.h native_audio/engine.hpp tools/audio_lfo.hpp native_audio/arm7/service.hpp native_audio/client.hpp native_audio/sfx.hpp
 
-.PHONY: all assets tests
+.PHONY: all assets
 all: hrtp_native_audio.nds
 
 assets:
 	python3 -B tools/build_native_audio.py --track $(NATIVE_TRACK) $(NATIVE_APPROX_FLAGS) --tools-dir $(MDT_TOOLS) --ymfm $(YMFM) --cxx $(HOST_CXX) $(if $(NATIVE_RHYTHM_DIR),--rhythm-dir "$(NATIVE_RHYTHM_DIR)",)
 	python3 -B tools/build_native_soundtrack.py --tools-dir $(MDT_TOOLS) --ymfm $(YMFM) --cxx $(HOST_CXX) $(if $(NATIVE_RHYTHM_DIR),--rhythm-dir "$(NATIVE_RHYTHM_DIR)",)
-
-tests:
-	$(MAKE) test TEST_SUITE=audio HOST_CXX="$(HOST_CXX)"
 
 $(OUT)/arm7.o: native_audio/arm7/main.cpp $(HEADERS)
 	@mkdir -p $(OUT)
