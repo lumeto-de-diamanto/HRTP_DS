@@ -13,4 +13,5 @@ enum SfxId {
 bool sfx_init();
 void mdrv2_se_play(int id); // nonblocking; no filesystem access or VBlank wait
 void sfx_stop();           // explicit whole-SFX lifecycle, separate from BGM
+void sfx_stop(int id);     // nonblocking selective stop; other effects/music continue
 uint32_t sfx_dropped_requests();

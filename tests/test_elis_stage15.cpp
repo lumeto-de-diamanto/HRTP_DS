@@ -194,7 +194,7 @@ void test_elis_stage15()
     assert(current_stage==4 && g_canvas_target && !stage_navigate(KEY_SELECT,KEY_X|KEY_Y));
     assert(stage_navigate(KEY_SELECT,KEY_RIGHT) && !current_stage && !g_canvas_target);
     assert(stage_navigate(KEY_SELECT,KEY_LEFT) && current_stage==4 && g_canvas_target);
-    start_new_game();assert(!g_canvas_target && !current_scene && !current_stage && scene_stage_count(5)==4);
+    start_new_game();assert(!g_canvas_target && !current_scene && !current_stage && scene_stage_count(5)==5);
     test_kikuri_manual_ticks=manual;rank=old_rank;invincible=old_invincible;
     std::puts("Makai Stage15: natural14->15/scenery title/one KAMI2/frozen799-frame intro, all five blocks and live run resources, shared pause/miss/last-life bomb/fatal retry, lethal priority/clear/clouds, exact gameplay-vs-bonus extends/black capture/one tally/16 handoff, removed X/Y shortcuts and navigation/new-game cleanup passed");
 }

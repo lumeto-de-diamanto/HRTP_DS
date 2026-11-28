@@ -14,6 +14,7 @@ bool fading;
 int loaded_track = -1;
 native_audio::Client player;
 const char *error_message = "";
+char load_error[384];
 bool effects_ready;
 uint32_t dropped_effects;
 
@@ -62,7 +63,7 @@ void music_fade_out_nonblock()
     else error_message = "Native music fade request failed";
 }
 
-bool music_play_track(NativeTrackId track)
+bool music_prepare_track(NativeTrackId track)
 {
     if (!initialized)
         return fail("Native audio not initialized");
@@ -70,20 +71,34 @@ bool music_play_track(NativeTrackId track)
         music_stop();
         return fail("Invalid native track");
     }
-    if (playing && loaded_track == track && !fading) {
-        if (paused)
-            music_resume();
-        return playing && !paused;
-    }
     if (loaded_track != track) {
         char path[80];
         std::snprintf(path, sizeof(path), "nitro:/audio/native/%s.nsq", nativeTracks[track].id);
         loaded_track = -1;
         playing = paused = false;
-        if (!player.load(path))
-            return fail("Native sequence/PCM load failed");
+        if (!player.load(path)) {
+            const auto &d=player.loadDiagnostics();
+            const size_t grow=d.heap_limit>d.heap_end ? d.heap_limit-d.heap_end : 0;
+            std::snprintf(load_error,sizeof(load_error),
+                "Native sequence/PCM load failed\n%s\nStep: %s errno %d\nSize/read: %ld/%lu B\nACK/healthy: %u/%u result %lu\nEOF/error: %u/%u\nHeap%s used/free/grow: %lu/%lu/%lu B",
+                d.path,native_audio::load_failure_name(d.failure),d.error_number,d.file_bytes,(unsigned long)d.read_bytes,
+                unsigned(d.acknowledged),unsigned(d.healthy),(unsigned long)d.ack_result,unsigned(d.stream_eof),unsigned(d.stream_error),
+                d.heap_available ? "" : " unavailable",(unsigned long)d.heap_used,(unsigned long)d.heap_free,(unsigned long)grow);
+            return fail(load_error);
+        }
         loaded_track = track;
     }
+    error_message="";return true;
+}
+
+bool music_play_track(NativeTrackId track)
+{
+    if (playing && loaded_track == track && !fading) {
+        if (paused)
+            music_resume();
+        return playing && !paused;
+    }
+    if(!music_prepare_track(track)) return false;
     if (!player.play())
         return fail("ARM7 rejected native playback");
     playing = true;
@@ -155,6 +170,12 @@ void mdrv2_se_play(int id)
 void sfx_stop()
 {
     if (effects_ready && !player.stopSfx())
+        ++dropped_effects;
+}
+
+void sfx_stop(int id)
+{
+    if (effects_ready && id > 0 && id <= SFX_HURRY_UP && !player.stopSfx(unsigned(id)))
         ++dropped_effects;
 }
 

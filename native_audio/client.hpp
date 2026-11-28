@@ -5,7 +5,9 @@
 #include <cstdlib>
 #include <cstring>
 #include <malloc.h>
+#include <cerrno>
 #include "format.h"
+#include "load_diagnostics.hpp"
 
 namespace native_audio {
 class Client {
@@ -51,19 +53,43 @@ public:
         return true;
     }
     bool load(const char *path) {
-        if (!unload()) return false;
+        load_diagnostics={};std::snprintf(load_diagnostics.path,sizeof(load_diagnostics.path),"%s",path);
+        auto fail=[&](LoadFailure failure,int error=0) {
+            load_diagnostics.failure=failure;load_diagnostics.error_number=error;
+            load_diagnostics.acknowledged=acknowledged;load_diagnostics.healthy=healthy;
+            load_diagnostics.ack_result=lastResult;
+#ifdef __NDS__
+            const auto info=mallinfo();load_diagnostics.heap_available=true;
+            load_diagnostics.heap_start=reinterpret_cast<uintptr_t>(getHeapStart());
+            load_diagnostics.heap_end=reinterpret_cast<uintptr_t>(getHeapEnd());
+            load_diagnostics.heap_limit=reinterpret_cast<uintptr_t>(getHeapLimit());
+            load_diagnostics.heap_used=info.uordblks;load_diagnostics.heap_free=info.fordblks;
+#endif
+            return false;
+        };
+        if (!unload()) return fail(LoadFailure::Release);
+        errno=0;
         FILE *file = std::fopen(path, "rb");
-        if (!file) return false;
-        const bool seekOK = std::fseek(file, 0, SEEK_END) == 0;
-        const long size = seekOK ? std::ftell(file) : -1;
-        std::rewind(file);
+        if (!file) return fail(LoadFailure::Open,errno);
+        auto file_fail=[&](LoadFailure failure,int error) {
+            load_diagnostics.stream_error=std::ferror(file);load_diagnostics.stream_eof=std::feof(file);
+            fail(failure,error);std::fclose(file);std::free(blob);blob=nullptr;return false;
+        };
+        errno=0;if(std::fseek(file,0,SEEK_END)) return file_fail(LoadFailure::SeekEnd,errno);
+        errno=0;const long size=std::ftell(file);load_diagnostics.file_bytes=size;
+        if(size<0) return file_fail(LoadFailure::Tell,errno);
         if (size < long(sizeof(NsHeader)) || size > 3 * 1024 * 1024) {
-            std::fclose(file); return false;
+            return file_fail(LoadFailure::Size,0);
         }
+        errno=0;if(std::fseek(file,0,SEEK_SET)) return file_fail(LoadFailure::SeekStart,errno);
+        errno=0;
         blob = static_cast<uint8_t *>(memalign(32, size));
-        const bool readOK = blob && std::fread(blob, 1, size, file) == unsigned(size);
+        if(!blob) return file_fail(LoadFailure::Allocation,errno);
+        errno=0;load_diagnostics.read_bytes=std::fread(blob,1,size,file);
+        if(load_diagnostics.read_bytes!=size_t(size)) return file_fail(LoadFailure::Read,errno);
+        errno=0;
         const bool closed = std::fclose(file) == 0;
-        if (!readOK || !closed) { std::free(blob); blob = nullptr; return false; }
+        if(!closed) {fail(LoadFailure::Close,errno);std::free(blob);blob=nullptr;return false;}
         bytes = size;
         DC_FlushRange(blob, bytes);
         shared->blobAddress = uint32_t(reinterpret_cast<uintptr_t>(blob));
@@ -122,6 +148,9 @@ public:
         return healthy && shared && sfxBlob && fifoSendValue32(FIFO_USER_02, id);
     }
     bool stopSfx() { return playSfx(0); }
+    bool stopSfx(unsigned id) {
+        return id && id <= 256 && playSfx(NS_SFX_STOP_ID_FLAG | id);
+    }
     bool readStatus(NsStatus &out) const {
         if (!shared) return false;
         for (unsigned retry = 0; retry < 4; ++retry) {
@@ -137,6 +166,7 @@ public:
     }
     const uint8_t *data() const { return blob; }
     uint32_t size() const { return bytes; }
+    const LoadDiagnostics &loadDiagnostics() const { return load_diagnostics; }
     volatile NsShared *shared = nullptr;
     bool healthy = false;
     uint32_t lastResult = 0;
@@ -148,5 +178,6 @@ private:
     uint32_t sfxBytes = 0;
     bool acknowledged = false;
     uint32_t nextGeneration = 0, playGeneration = 0;
+    LoadDiagnostics load_diagnostics{};
 };
 } // namespace native_audio

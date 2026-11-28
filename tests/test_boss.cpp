@@ -183,8 +183,9 @@ int main()
         assert(stage_has_kikuri(scene,stage)==(scene==4 && stage==4));
         assert(stage_has_yuugenmagan(scene,stage)==(scene==1 && stage==4));
         assert(stage_has_elis(scene,stage)==(scene==3 && stage==4));
-        assert(stage_has_boss(scene,stage)==(scene!=5 && stage==4));
-        assert(scene_stage_count(scene)==(scene!=5 ? 5 : 4));
+        assert(stage_has_sariel(scene,stage)==(scene==5 && stage==4));
+        assert(stage_has_boss(scene,stage)==(stage==4));
+        assert(scene_stage_count(scene)==5);
     }
     assert(stage_has_singyoku(0, 4) && !stage_has_singyoku(1, 4));
     assert(stage_number(0, 4) == 5 && stage_number(1, 0) == 6 && stage_number(2, 0) == 6);

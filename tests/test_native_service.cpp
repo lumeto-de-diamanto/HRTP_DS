@@ -174,6 +174,18 @@ int main(int argc, char **argv) {
     testSound[3] = 0; // natural hardware completion makes DS3 free first
     sfxHandler(2, nullptr);
     assert(testAddress[3] == 0x02300000 + 32 + 17 * 8 + 16);
+    sfxHandler(10, nullptr);
+    const unsigned windVoice = testAddress[3] == 0x02300000 + 32 + 17 * 8 + 9 * 16 ? 3 : 8;
+    const unsigned otherVoice = windVoice == 3 ? 8 : 3;
+    const auto otherControl = testSound[otherVoice], otherAddress = testAddress[otherVoice];
+    sfxHandler(NS_SFX_STOP_ID_FLAG | 10, nullptr);
+    assert(!testSound[windVoice] && testSound[otherVoice] == otherControl && testAddress[otherVoice] == otherAddress);
+    sfxHandler(6, nullptr);
+    const auto replacement = testSound[windVoice];
+    sfxHandler(NS_SFX_STOP_ID_FLAG | 10, nullptr);
+    sfxHandler(NS_SFX_STOP_ID_FLAG, nullptr); // invalid selective ID0 must not mean stop-all
+    sfxHandler(0xffffffff, nullptr);
+    assert(testSound[windVoice] == replacement && testSound[otherVoice] == otherControl);
     for (unsigned ch = 0; ch < 16; ++ch) if (ch != 3 && ch != 8) assert(testAccess[ch] == 0);
     {
         const SfxSnapshot snapshot;

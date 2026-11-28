@@ -104,7 +104,7 @@ void publish(YuugenMaganCombatView &view,const YuugenMaganPhase1State &s,const M
         std::fprintf(stderr,"GPU mismatch (%d,%d): %04x != %04x, cam%d lasers%u star%d missile%d\n",
             offset%256,offset/256,*mismatch.first,*mismatch.second,camera.left,s.laser_count,s.pentagram.visible,pool ? pool->at(0).cel : -1);
     }
-    assert(std::equal(std::begin(expected),std::end(expected),g_canvas_target));
+    assert(mismatch.first==std::end(expected));
     canvas_buffer_prepare();REG_VCOUNT=192;assert(view.present());
     assert(!std::memcmp(&before,&s,sizeof(s)));
     assert(std::equal(std::begin(expected),std::end(expected),BG_BMP_RAM(16)));

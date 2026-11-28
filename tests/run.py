@@ -32,7 +32,8 @@ def snapshot(paths):
 
 def load_stamp(path):
     try:
-        return json.loads(path.read_text())
+        value = json.loads(path.read_text())
+        return value if isinstance(value, dict) else None
     except (OSError, ValueError):
         return None
 
@@ -65,47 +66,80 @@ class HostBuilder:
         }
 
     def build(self, name, sources, includes, link=()):
-        flags = [*self.flags, *('-I' + str(p) for p in includes)]
-        # Scan every translation unit, including .cpp files included by harnesses.
-        # A fresh scan also detects new headers shadowing an old include path.
-        dependencies = subprocess.check_output(
-            [*self.cxx, *flags, '-MM', '-MT', 'target', *sources], text=True)
-        paths = []
-        for line in dependencies.replace('\\\n', '').splitlines():
-            paths.extend(shlex.split(line.split(': ', 1)[1]))
-        signature = dict(compiler=self.identity, flags=flags, sources=sources,
-                         link=list(link), inputs=snapshot(paths))
-        binary = self.directory / name
-        stamp = binary.with_suffix('.json')
-        previous = load_stamp(stamp)
-        if (binary.is_file() and previous and previous.get('signature') == signature
-                and previous.get('output') == digest(binary)):
-            print(f'  cached host: {name}', flush=True)
-            return binary
-        jobs = min(4, len(sources), os.cpu_count() or 1)
-        print(f'  build host: {name} ({jobs} compile jobs)', flush=True)
+        return self.build_many([(name, sources, includes, link)])[0]
+
+    def build_many(self, requests):
         started = time.monotonic()
-        with tempfile.TemporaryDirectory(prefix=name + '-', dir=self.directory) as directory:
-            temporary = Path(directory) / name
-            deadline = started + 120
-            objects = [str(Path(directory) / f'{i}.o') for i in range(len(sources))]
+        pending, builds, binaries = {}, [], []
+        object_directory = self.directory / 'objects'
+        object_directory.mkdir(exist_ok=True)
+        for name, sources, includes, link in requests:
+            flags = [*self.flags, *('-I' + str(p) for p in includes)]
+            # Rescan included .cpp files too, and detect newly shadowed headers.
+            dependencies = subprocess.check_output(
+                [*self.cxx, *flags, '-MM', '-MT', 'target', *sources], text=True)
+            units = [shlex.split(line.split(': ', 1)[1])
+                     for line in dependencies.replace('\\\n', '').splitlines()]
+            if len(units) != len(sources):
+                raise RuntimeError('compiler did not return one dependency rule per source')
+            inputs = snapshot(path for unit in units for path in unit)
+            signature = dict(compiler=self.identity, flags=flags, sources=sources,
+                             link=list(link), inputs=inputs)
+            binary = self.directory / name
+            binaries.append(binary)
+            previous = load_stamp(binary.with_suffix('.json'))
+            if (binary.is_file() and previous and previous.get('signature') == signature
+                    and previous.get('output') == digest(binary)):
+                print(f'  cached host: {name}', flush=True)
+                continue
+            objects = []
+            for source, unit in zip(sources, units):
+                identity = dict(compiler=self.identity, flags=flags, source=source,
+                                inputs={path: inputs[path] for path in sorted(set(unit))})
+                key = hashlib.sha256(json.dumps(identity, sort_keys=True).encode()).hexdigest()
+                obj = object_directory / (key + '.o')
+                objects.append(str(obj))
+                cached = load_stamp(obj.with_suffix('.json'))
+                if not (obj.is_file() and cached and cached.get('signature') == identity
+                        and cached.get('output') == digest(obj)):
+                    pending[key] = (source, obj, identity)
+            builds.append((binary, signature, objects))
+        cpus = len(os.sched_getaffinity(0)) if hasattr(os, 'sched_getaffinity') else os.cpu_count() or 1
+        jobs = min(8, max(1, len(pending)), cpus)
+        if builds:
+            print(f'  build host: {len(builds)} binaries, {len(pending)} unique units '
+                  f'({jobs} compile jobs)', flush=True)
+        deadline = started + 120
 
-            def compile_source(item):
-                i, source = item
-                subprocess.run([*self.cxx, *flags, '-c', source, '-o', objects[i]],
+        def compile_source(item):
+            source, obj, identity = item
+            with tempfile.TemporaryDirectory(prefix='compile-', dir=object_directory) as directory:
+                temporary = Path(directory) / 'unit.o'
+                subprocess.run([*self.cxx, *identity['flags'], '-c', source, '-o', str(temporary)],
                                check=True, timeout=max(1, deadline-time.monotonic()))
+                temporary.replace(obj)
+            save_stamp(obj.with_suffix('.json'), dict(signature=identity, output=digest(obj)))
 
-            # Compilation is independent; fixture mutation and execution remain
-            # serialized. This makes a cold run bounded without hiding tests or
-            # lowering sanitizer/optimization coverage to meet the time budget.
-            with ThreadPoolExecutor(max_workers=jobs) as pool:
-                list(pool.map(compile_source, enumerate(sources)))
-            subprocess.run([*self.cxx, *flags, *objects, *link, '-o', str(temporary)],
-                           check=True, timeout=max(1, deadline-time.monotonic()))
-            temporary.replace(binary)
-        save_stamp(stamp, dict(signature=signature, output=digest(binary)))
-        print(f'  built: {name} in {time.monotonic()-started:.2f}s', flush=True)
-        return binary
+        # Cache compilation units, never test outcomes. Flags, compiler bytes,
+        # complete header content and object integrity all participate; a failed
+        # link cannot publish a new executable stamp or destroy valid old objects.
+        # Start the largest dependency closures first so an expensive harness
+        # does not become a lone tail job after all the small sources finish.
+        work = sorted(pending.values(), reverse=True,
+                      key=lambda item: sum(Path(p).stat().st_size for p in item[2]['inputs']))
+        with ThreadPoolExecutor(max_workers=jobs) as pool:
+            list(pool.map(compile_source, work))
+        for binary, signature, objects in builds:
+            with tempfile.TemporaryDirectory(prefix=binary.name + '-', dir=self.directory) as directory:
+                temporary = Path(directory) / binary.name
+                subprocess.run([*self.cxx, *signature['flags'], *objects, *signature['link'], '-o', str(temporary)],
+                               check=True, timeout=max(1, deadline-time.monotonic()))
+                temporary.replace(binary)
+            save_stamp(binary.with_suffix('.json'), dict(signature=signature, output=digest(binary)))
+        if builds:
+            print(f'  built: {len(builds)} binaries in {time.monotonic()-started:.2f}s '
+                  f'({len(pending)} compiled units)', flush=True)
+        return binaries
 
 
 def fixtures(module_name, runtime):
@@ -137,6 +171,34 @@ def fixtures(module_name, runtime):
 
 
 def python_tests(names):
+    # These two expensive converter audits only read repository inputs and
+    # write private TemporaryDirectories. Isolate their imports/global state in
+    # child processes; keep Sariel in this process so fixture generation can
+    # reuse its independently checked source data (never a cached test outcome).
+    independent = {'test_boss_assets', 'test_konngara_art_assets'}
+    parallel = [name for name in names if name in independent]
+    if parallel:
+        # The runner regressions deliberately patch subprocess.run globally.
+        # Finish them before starting any child-audit launcher threads.
+        if 'test_test_runner' in names:
+            python_tests(['test_test_runner'])
+            names = [name for name in names if name != 'test_test_runner']
+        environment = dict(os.environ, PYTHONPATH=os.pathsep.join(sys.path))
+        def isolated(name):
+            started = time.monotonic()
+            result = subprocess.run([sys.executable, '-B', '-m', 'unittest', '-v', name],
+                                    capture_output=True, text=True, env=environment, timeout=120)
+            return result, time.monotonic()-started
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            pending = [(name, pool.submit(isolated, name)) for name in parallel]
+            python_tests([name for name in names if name not in independent])
+            for name, future in pending:
+                result, elapsed = future.result()
+                print(result.stdout + result.stderr, end='', flush=True)
+                if result.returncode:
+                    raise SystemExit(result.returncode)
+                print(f'  completed: {name} in {elapsed:.2f}s (isolated parallel audit)', flush=True)
+        return
     for name in names:
         started = time.monotonic()
         print(f'  run python: {name}', flush=True)
@@ -160,11 +222,11 @@ def run_binary(binary, *, cwd=None, arguments=(), sanitize=False):
 def host_tests(args):
     selected = lambda suite: args.suite in ('all', suite)
     if args.mode == 'test':
-        names = []
+        names = ['test_test_runner'] if args.suite == 'all' else []
         if selected('graphics'):
             names += ['test_font16x16', 'test_boss_assets',
                       'test_radar_assets', 'test_vram_budget',
-                      'test_viewport_assets', 'test_konngara_assets', 'test_konngara_art_assets',
+                      'test_viewport_assets', 'test_konngara_assets', 'test_konngara_art_assets', 'test_sariel_assets', 'test_sariel_form_change',
                       'test_kikuri_assets', 'test_yuugenmagan_assets', 'test_elis_assets']
         if selected('audio'):
             names += ['test_native_build_cache', 'test_native_audio', 'test_native_sfx', 'test_opna_rhythm',
@@ -177,13 +239,19 @@ def host_tests(args):
     platform = 'source/platform/'
     base = [Path(args.blocksds) / 'libs/libnds/include', 'source/engine', 'source/platform']
     graphics = ['tools/viewport_stubs', *base, 'assets/processed', 'build/native_soundtrack']
-    heap = ['-Wl,--wrap=malloc,--wrap=free']
+    heap = ['-Wl,--wrap=malloc,--wrap=free,--wrap=fread']
+
+    requests, actions = [], []
 
     def build(name, sources, includes=base, link=()):
-        return builder.build(name, sources, includes, link)
+        requests.append((name, sources, includes, link))
+        return builder.directory / name
+
+    def enqueue_binary(binary, **kwargs):
+        actions.append(lambda: run_binary(binary, **kwargs))
 
     def run(name, sources, includes=base, arguments=()):
-        run_binary(build(name, sources, includes), arguments=arguments, sanitize=args.mode=='sanitize')
+        enqueue_binary(build(name, sources, includes), arguments=arguments, sanitize=args.mode=='sanitize')
 
     def eng(*paths):
         return [engine + p + '.cpp' for p in paths]
@@ -218,6 +286,9 @@ def host_tests(args):
                     'tests/test_stage_entrance.cpp', 'tests/test_konngara_review.cpp',
                     'tests/test_mima_review.cpp','tests/test_mima_phase1_review.cpp',
                     'tests/test_kikuri_art.cpp','tests/test_kikuri_render.cpp','tests/test_kikuri_defeat.cpp',
+                    'tests/test_sariel.cpp', 'tests/test_sariel_arena2.cpp', 'tests/test_sariel_arena3.cpp',
+                    'tests/test_sariel_arena4.cpp', 'tests/test_sariel_form2.cpp', 'tests/test_sariel_leaves.cpp',
+                    'tests/test_sariel_leaf_continuations.cpp', 'tests/test_sariel_lifecycle.cpp',
                     'tests/test_yuugenmagan.cpp','tests/test_yuugenmagan_phase1.cpp','tests/test_yuugenmagan_combat.cpp',
                     'tests/test_yuugenmagan_patterns.cpp','tests/test_yuugenmagan_pentagram.cpp',
                     'tests/test_yuugenmagan_phase13.cpp','tests/test_yuugenmagan_defeat.cpp','tests/test_elis_entrance.cpp','tests/test_elis_phase1.cpp','tests/test_elis_phase3.cpp','tests/test_elis_phase5.cpp','tests/test_elis_defeat.cpp']
@@ -229,11 +300,11 @@ def host_tests(args):
         viewport += [platform + p + '.cpp' for p in (
             'camera canvas video tiles stage_render background upper_hud hud_render font16x16 '
             'player_render orb_render shot_render item_render pellet_render popup boss_render '
-            'palette_fx text_layer stage_entrance boss_gfx konngara_art_render '
+            'palette_fx text_layer stage_entrance boss_gfx '
             'konngara_combat_render konngara_combat_review konngara_defeat_render '
             'konngara_intro_render menu_render bomb_render round_results mima_render mima_review '
             'mima_combat_render mima_phase1_review mima_defeat_render kikuri_render kikuri_entrance kikuri_defeat_render '
-            'yuugenmagan_render yuugenmagan_combat_render yuugenmagan_defeat_render elis_render elis_entrance elis_defeat_render').split()]
+            'yuugenmagan_render yuugenmagan_combat_render yuugenmagan_defeat_render elis_render elis_entrance elis_defeat_render sariel_render').split()]
         intro = ['tests/test_konngara.cpp', 'tests/heap_probe.cpp',
                  *eng('main/boss/konngara_intro', 'main/math/trig')]
         intro += [platform + p + '.cpp' for p in
@@ -241,20 +312,21 @@ def host_tests(args):
         art = ['tests/test_konngara_art.cpp', 'tests/heap_probe.cpp',
                *eng('main/math/trig', 'main/bullet/shootout_laser')]
         art += [platform + p + '.cpp' for p in (
-            'konngara_art_render konngara_combat_render boss_gfx camera canvas video '
+            'konngara_combat_render boss_gfx camera canvas video '
             'font16x16 konngara_defeat_render text_layer').split()]
         for name, sources, module, runtime in (
                 ('viewport', viewport, 'test_viewport_assets', 'build/viewport/tests/runtime'),
                 ('intro', intro, 'test_konngara_assets', 'build/konngara/tests/runtime'),
                 ('art', art, 'test_konngara_art_assets', 'build/konngara/art-tests/runtime')):
             binary = build(name, sources, graphics, heap)
-            fixtures(module, Path(runtime))
-            run_binary(binary,cwd=runtime,sanitize=args.mode=='sanitize')
+            actions.append(lambda module=module, runtime=runtime: fixtures(module, Path(runtime)))
+            enqueue_binary(binary,cwd=runtime,sanitize=args.mode=='sanitize')
 
     if selected('audio'):
         run('lfo', ['tests/test_audio_lfo.cpp'], ['tools'])
-        run('sfx', ['tests/test_native_sfx.cpp'], ['.', 'native_audio/service_stubs', 'tools'],
-            ['nitrofs/audio/sfx.bin'])
+        enqueue_binary(build('sfx', ['tests/test_native_sfx.cpp'], ['.', 'native_audio/service_stubs', 'tools'],
+                         ['-Wl,--wrap=memalign,--wrap=fread']),
+                   arguments=['nitrofs/audio/sfx.bin'],sanitize=args.mode=='sanitize')
         run('sfx_hooks', ['tests/test_sfx_gameplay_hooks.cpp',
                          *eng('main/player/shot', 'main/stage/card', 'main/stage/item', 'main/random')])
         binaries = {'engine': build('engine', ['tests/test_native_audio.cpp'], ['.', 'tools'])}
@@ -269,8 +341,16 @@ def host_tests(args):
                                         'build/native_soundtrack', 'source/platform'])
             binaries['patch'] = Path('build/native_tools/test_opna_patch')
             binaries['tuning'] = Path('build/native_tools/test_opna_tuning')
-        importlib.import_module('test_native_soundtrack').check(
-            binaries, lambda binary, **kwargs: run_binary(binary, sanitize=args.mode=='sanitize', **kwargs))
+        actions.append(lambda: importlib.import_module('test_native_soundtrack').check(
+            binaries, lambda binary, **kwargs: run_binary(binary, sanitize=args.mode=='sanitize', **kwargs)))
+
+    # Compile every requested binary through one pool: small executables no
+    # longer leave seven workers idle. Deduplicate shared objects across plans.
+    # Only compilation is parallel; linking, fixture writes and assertions keep
+    # their original deterministic order and unchanged runtime watchdogs.
+    builder.build_many(requests)
+    for action in actions:
+        action()
 
 
 def main():

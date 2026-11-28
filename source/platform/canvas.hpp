@@ -36,7 +36,9 @@ void canvas_buffer_prepare();
 bool canvas_buffer_ready();
 // already_gated is for a grouped early-VBlank commit that publishes BG/OAM
 // registers first, then streams pixels top-to-bottom without a second gate.
-bool canvas_buffer_present(bool already_gated = false);
+// sparse_runs additionally skips wide empty gaps between disconnected actors;
+// keep the usual single span for existing renderers unless they explicitly opt in.
+bool canvas_buffer_present(bool already_gated = false, bool sparse_runs = false);
 // Gameplay draw calls clip below the transparent HUD; screen-space menus and
 // the HUD itself disable this clip. Clearing the whole canvas always works.
 void canvas_playfield_clip(bool enabled);

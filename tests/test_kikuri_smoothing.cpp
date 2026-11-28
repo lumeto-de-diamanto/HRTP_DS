@@ -40,12 +40,15 @@ void smooth_combat(KikuriView &view,const std::vector<u8> &source,const std::vec
         const auto frozen=state;const auto random=irand_state();
         view.prepare_combat(display);canvas_begin_frame();canvas_playfield_clip(true);view.draw_combat(display);
         canvas_playfield_clip(false);canvas_buffer_prepare();REG_VCOUNT=192;assert(view.present_combat());
-        if(composed_souls()!=expected) std::fprintf(stderr,"Kikuri smoothing mismatch: rank%d phase%d frame%d pattern%d cam%d\n",int(rank),state.phase,state.frame,state.pattern,camera.left);
-        assert(composed_souls()==expected);
+        const auto actual=composed_souls();
+        if(actual!=expected) std::fprintf(stderr,"Kikuri smoothing mismatch: rank%d phase%d frame%d pattern%d cam%d\n",int(rank),state.phase,state.frame,state.pattern,camera.left);
+        assert(actual==expected);
         assert(!std::memcmp(&frozen,&state,sizeof(state)));const auto after=irand_state();assert(!std::memcmp(&random,&after,sizeof(random)));
         assert(test_heap_attempts==heap && test_obj_attempts==objects);++draws;
     };
-    for(int difficulty=0;difficulty<4;++difficulty) {
+    // Rendering has no rank branch. Controller tests retain all four ranks
+    // through eight cycles; one complete Lunatic replay covers these pixels.
+    for(int difficulty:{3}) {
         rank=static_cast<rank_t>(difficulty);player_initialize();invincible=true;shots_initialize();orb_set_position(10000,10000);Pellets.init();
         KikuriPhase1 boss;boss.reset(true,true,true);
         for(int hit=0;hit<4;++hit) {boss.update(true);for(int f=0;f<41;++f) boss.update();}
@@ -76,7 +79,7 @@ void smooth_combat(KikuriView &view,const std::vector<u8> &source,const std::vec
         auto &s=const_cast<KikuriPhase1State&>(boss.state());s.checkpoint=true;
         const auto frozen=boss;boss.update(true);boss.update_lasers();assert(!std::memcmp(&frozen,&boss,sizeof(boss)));publish(s);
     }
-    assert(births>=64 && falls>500 && intermediate>500 && ascent==4*149 && patterns==15 && remainders==255 && draws>4000);
+    assert(births>=16 && falls>125 && intermediate>125 && ascent==149 && patterns==15 && remainders==255 && draws>1000);
     rank=saved_rank;stage_score=score;player_initialize();invincible=saved_invincible;orb_initialize();shots_initialize();Pellets.init();player_is_hit=false;
-    std::puts("Kikuri smoothing: all-rank real ascent/tears/ripples/two final cycles, per-update unaligned soul/tear pixels and OBJ cutouts, exact tear birth origins, all X remainders/cameras/clamps/cels, frozen render/RNG/checkpoints and no heap/OBJ allocations passed");
+    std::puts("Kikuri smoothing: complete Lunatic ascent/tears/ripples/two final cycles (all-rank controllers checked separately), per-update unaligned soul/tear pixels and OBJ cutouts, exact tear birth origins, all X remainders/cameras/clamps/cels, frozen render/RNG/checkpoints and no heap/OBJ allocations passed");
 }

@@ -190,6 +190,7 @@ void video_bomb_prepare(bool active,int local_frame,unsigned gameplay_frame)
 }
 
 bool video_bomb_effect_active() { return bomb_phase!=0 || bomb_effect_owned; }
+bool video_bomb_inverted() { return bomb_inverted; }
 int video_bomb_shake() { return bomb_shake_y; }
 
 void video_bomb_reset()

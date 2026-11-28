@@ -11,6 +11,8 @@ enum NsCommand { NS_PLAY = 1, NS_RELEASE, NS_PAUSE, NS_RESUME, NS_MASK,
 // FIFO_USER_03 carries a nonzero24-bit NS_PLAY generation to request a music
 // fade without an ACK. Old requests cannot attenuate a replacement/restarted song.
 constexpr uint32_t NS_PLAY_GENERATION_MASK = 0xffffffu;
+// FIFO_USER_02:0 stops all SFX, plain IDs play, flag|ID stops only that effect.
+constexpr uint32_t NS_SFX_STOP_ID_FLAG = 0x10000u;
 enum { NS_NO_LOOP = 0xffffffffu, NS_NO_GATE = 0xffffu };
 
 struct NsHeader {

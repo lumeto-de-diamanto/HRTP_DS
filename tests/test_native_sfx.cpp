@@ -5,9 +5,23 @@
 #include <vector>
 #include <fstream>
 #include <unistd.h>
+#include <cerrno>
 #if defined(__SANITIZE_ADDRESS__)
 #include <sanitizer/asan_interface.h>
 #endif
+
+static size_t fail_aligned_bytes;
+static bool short_music_read;
+extern "C" void *__real_memalign(size_t,size_t);
+extern "C" size_t __real_fread(void *,size_t,size_t,FILE *);
+extern "C" void *__wrap_memalign(size_t alignment,size_t bytes) {
+    if(fail_aligned_bytes==bytes) {fail_aligned_bytes=0;errno=ENOMEM;return nullptr;}
+    return __real_memalign(alignment,bytes);
+}
+extern "C" size_t __wrap_fread(void *out,size_t size,size_t count,FILE *file) {
+    if(short_music_read && count) {short_music_read=false;const auto read=__real_fread(out,size,count-1,file);errno=EIO;return read;}
+    return __real_fread(out,size,count,file);
+}
 
 struct FakeSfxHardware {
     struct Voice {
@@ -121,6 +135,29 @@ static void portableTests() {
     assert(!player.ready() && !player.play(1));
 }
 
+static void selectiveStopTests() {
+    for (bool second : {false, true}) {
+        FakeSfxHardware hw;
+        native_audio::SfxPlayer<FakeSfxHardware> player(hw);
+        assert(!player.stop(10) && !hw.writes);
+        auto data = bank(); assert(player.load(data.data(), data.size() * 4));
+        assert(player.play(second ? 1 : 10) && player.play(second ? 10 : 1));
+        const auto other = hw.voices[!second];
+        const auto writes = hw.writes;
+        assert(!player.stop(0) && !player.stop(18) && !player.stop(0xffffffff));
+        assert(player.stop(6) && hw.writes == writes); // absent effect is a no-op
+        assert(player.stop(10) && !hw.voices[second].enabled);
+        assert(hw.voices[!second].enabled && hw.voices[!second].pcm == other.pcm && hw.voices[!second].starts == other.starts);
+        assert(player.stop(10) && hw.writes == writes + 1); // repeated stop is inert
+        assert(player.play(6) && hw.voices[second].enabled); // freed voice is reusable
+        const auto replaced = hw.writes;
+        assert(player.stop(10) && hw.writes == replaced); // never stop its replacement
+        player.stop();
+        assert(player.play(10)); hw.voices[0].enabled = false;
+        assert(player.stop(10)); // natural completion is harmless too
+    }
+}
+
 static void assertFreed(const void *pointer) {
 #if defined(__SANITIZE_ADDRESS__)
     assert(__asan_address_is_poisoned(pointer));
@@ -153,6 +190,8 @@ static void clientTests() {
     const unsigned sends = testSends[FIFO_USER_01], waits = testWaits;
     assert(client.playSfx(1) && testSfxValue == 1);
     assert(client.playSfx(9) && testSfxValue == 9);
+    assert(client.stopSfx(10) && testSfxValue == (NS_SFX_STOP_ID_FLAG | 10));
+    assert(!client.stopSfx(0) && !client.stopSfx(257));
     assert(client.stopSfx() && testSfxValue == 0);
     assert(testSends[FIFO_USER_01] == sends && testWaits == waits);
     assert(client.loadSfx(path));
@@ -220,10 +259,52 @@ static void fadeClientTests() {
     std::free(sharedAllocation);assert(unlink(path)==0);
 }
 
+static void musicLoadDiagnosticsTests() {
+    using native_audio::LoadFailure;
+    char path[]="/tmp/opencode/native-load-test-XXXXXX";
+    const int fd=mkstemp(path);assert(fd>=0);FILE *file=fdopen(fd,"wb");
+    const auto data=bank();const size_t bytes=data.size()*4;
+    assert(file && std::fwrite(data.data(),4,data.size(),file)==data.size() && std::fclose(file)==0);
+    native_audio::Client client;assert(client.init());void *shared=testSharedAddress;
+    assert(!client.load("/tmp/opencode/missing-native-load-file.nsq"));
+    assert(client.loadDiagnostics().failure==LoadFailure::Open && client.loadDiagnostics().error_number==ENOENT);
+    assert(client.load(path));const void *old=client.data();
+    fail_aligned_bytes=bytes;assert(!client.load(path));
+    const auto allocation=client.loadDiagnostics();
+    assert(allocation.failure==LoadFailure::Allocation && allocation.error_number==ENOMEM && allocation.file_bytes==long(bytes) && !allocation.read_bytes);
+    assert(allocation.healthy && allocation.acknowledged && !allocation.ack_result && !std::strcmp(allocation.path,path));
+    assert(!client.data() && !client.size() && !client.shared->blobAddress && !client.shared->blobBytes);assertFreed(old);
+    short_music_read=true;assert(!client.load(path));
+    const auto read=client.loadDiagnostics();
+    assert(read.failure==LoadFailure::Read && read.error_number==EIO && read.read_bytes==bytes-1 && read.file_bytes==long(bytes));
+    assert(!client.data() && !client.size() && !client.shared->blobAddress);
+    assert(client.load(path) && client.loadDiagnostics().failure==LoadFailure::None);
+    assert(client.unload());std::free(shared);
+    // Explicit rejection and unknown ACK both retain the old DMA blob; do not
+    // retry unknown-outcome transport or free it until this no-DMA test ends.
+    for(bool timeout:{false,true}) {
+        native_audio::Client retained;assert(retained.init());shared=testSharedAddress;
+        assert(retained.load(path));const auto *blob=retained.data();const auto address=retained.shared->blobAddress;
+        testReply=timeout ? 0 : 7;testAutoAck=!timeout;const auto waits=testWaits;
+        assert(!retained.load(path));const auto diagnostic=retained.loadDiagnostics();
+        assert(diagnostic.failure==LoadFailure::Release && diagnostic.acknowledged==!timeout && diagnostic.healthy==!timeout);
+        assert(diagnostic.ack_result==(timeout ? 0u : 7u) && diagnostic.file_bytes==-1 && !diagnostic.read_bytes);
+        assert(retained.data()==blob && retained.size()==bytes && retained.shared->blobAddress==address && testWaits==waits+(timeout ? 180 : 0));
+#if defined(__SANITIZE_ADDRESS__)
+        assert(!__asan_address_is_poisoned(blob));
+#endif
+        std::free(const_cast<uint8_t*>(blob));std::free(shared);testReply=0;testAutoAck=true;
+    }
+    assert(unlink(path)==0);
+    std::puts("Native music loader: real open/allocation/short-read faults identified with path/errno/size/read/ACK snapshots, published pointers cleared on safe failures, successful reset, rejected+unknown release retains DMA blob/no retry passed");
+}
+
 int main(int argc, char **argv) {
     portableTests();
+    selectiveStopTests();
     clientTests();
     fadeClientTests();
+    musicLoadDiagnosticsTests();
     if (argc == 2) {
         std::ifstream file(argv[1], std::ios::binary);
         std::vector<char> bytes((std::istreambuf_iterator<char>(file)), {});

@@ -63,7 +63,7 @@ static u16 expected_pixel(const std::array<int, 6> &f, int x, int y) {
 
 static bool entering_from_black;
 static void observe() {
-    assert(playing && ++ticks <= 831);
+    assert(playing && ++ticks <= 711);
     if(entering_from_black) {
         assert(REG_MASTER_BRIGHT==(ticks==1 ? 0x8010 : 0));
         assert(!REG_MASTER_BRIGHT_SUB);
@@ -121,7 +121,7 @@ int main() {
     assert(!konngara_intro_asset_valid(bad.data(), bad.size()));
 
     video_init(); canvas_init();
-    camera.left = 64; // preview projection must be centered, independent of old camera
+    camera.left = 64; // production projection must be centered, independent of old camera
     for (int i = 0; i < 256; ++i) { BG_PALETTE[i] = i; SPRITE_PALETTE[i] = i ^ 0x7fff; }
     const std::vector<u16> resident(test_vram.pixels, test_vram.pixels + 384 * 1024 / 2);
     const std::vector<u16> bgpal(BG_PALETTE, BG_PALETTE + 256), objpal(SPRITE_PALETTE, SPRITE_PALETTE + 256);
@@ -130,36 +130,12 @@ int main() {
     assert(test_heap_count == 0 && test_heap_bytes == 0);
     for (int fail = 0; fail < 2; ++fail) {
         test_heap_fail_after = fail;
-        assert(!konngara_intro_preview());
+        assert(!konngara_intro_play());
         assert(test_heap_count == 0 && test_heap_bytes == 0 && starts == 0);
     }
     test_heap_fail_after = -1;
-    for (int repeat = 0; repeat < 20; ++repeat) {
-        ticks = sounds = 0;
-        assert(konngara_intro_preview());
-        assert(ticks == 831 && sounds == 4);
-        assert(starts == repeat + 1 && stops == repeat + 1 && sfx_stops == repeat + 1);
-        assert(test_heap_count == 0 && test_heap_bytes == 0 && test_obj_attempts == obj_attempts);
-        assert(REG_WININ == 0x1919 && test_bgs[0].priority == 0 && camera.left == 64);
-        for (int slot : {OAM_SLOT_ORB_ARROW, OAM_SLOT_HUD_LIVES, OAM_SLOT_HUD_BOMBS, OAM_SLOT_HUD_HP})
-            assert(test_objs[slot].priority == 0);
-        for (int i = 0; i < 256 * 192; ++i) assert(canvas_at(0, 0)[i] == 0);
-        assert(std::equal(bgpal.begin(), bgpal.end(), BG_PALETTE));
-        assert(std::equal(objpal.begin(), objpal.end(), SPRITE_PALETTE));
-        // Nothing outside the effects canvas may be uploaded/overwritten.
-        for (size_t i = 0; i < resident.size(); ++i)
-            if (i < 0x40000 / 2 || i >= 0x40000 / 2 + 256 * 192) assert(resident[i] == test_vram.pixels[i]);
-    }
-    {
-        CanvasForegroundScope outer;
-        ticks = sounds = 0;
-        assert(konngara_intro_preview());
-        assert(test_heap_count == 0 && test_heap_bytes == 0);
-        assert(ticks == 831 && REG_WININ == 0x1D1D && test_bgs[0].priority == 1);
-    }
-    assert(REG_WININ == 0x1919 && test_bgs[0].priority == 0);
-    // Natural boss entry uses the same intro pixels/cues/timing as preview,
-    // releasing the preceding top-only fade at its EXISTING first-frame wait.
+    // Test the shipped entry, not twenty replays of its obsolete dev wrapper.
+    // Release the preceding top-only fade at the existing first-frame wait.
     test_vblank_hook=nullptr;
     video_stage_fade_out();
     assert(REG_MASTER_BRIGHT==0x8010 && !REG_MASTER_BRIGHT_SUB);
@@ -170,15 +146,22 @@ int main() {
     assert(ticks==711 && sounds==4 && !REG_MASTER_BRIGHT && !REG_MASTER_BRIGHT_SUB);
     assert(starts==entry_starts+1 && stops==entry_stops+1 && sfx_stops==entry_sfx_stops+1);
     assert(test_heap_count==0 && test_heap_bytes==0 && test_obj_attempts==obj_attempts);
+    assert(REG_WININ == 0x1919 && test_bgs[0].priority == 0 && camera.left == 64);
+    for (int slot : {OAM_SLOT_ORB_ARROW, OAM_SLOT_HUD_LIVES, OAM_SLOT_HUD_BOMBS, OAM_SLOT_HUD_HP})
+        assert(test_objs[slot].priority == 0);
+    assert(std::equal(bgpal.begin(), bgpal.end(), BG_PALETTE));
+    assert(std::equal(objpal.begin(), objpal.end(), SPRITE_PALETTE));
+    for (size_t i = 0; i < resident.size(); ++i)
+        if (i < 0x40000 / 2 || i >= 0x40000 / 2 + 256 * 192) assert(resident[i] == test_vram.pixels[i]);
     test_vblank_hook = nullptr;
     allow_play = false;
-    assert(!konngara_intro_preview());
+    assert(!konngara_intro_play());
     assert(test_heap_count == 0 && test_heap_bytes == 0);
     assert(REG_WININ == 0x1919 && test_bgs[0].priority == 0);
     // A failed open must not enter a foreground scope or touch audio/video.
     assert(std::rename("nitro:/konngara_intro.bin", "nitro:/konngara_intro.saved") == 0);
     const int before = starts;
-    assert(!konngara_intro_preview() && starts == before);
+    assert(!konngara_intro_play() && starts == before);
     assert(test_heap_count == 0 && test_heap_bytes == 0);
     // Truncated and malformed files must also fail before any audio/video work.
     auto write_bad = [](const std::vector<u8> &bytes) {
@@ -186,17 +169,17 @@ int main() {
         output.write(reinterpret_cast<const char *>(bytes.data()), bytes.size());
     };
     write_bad({asset.begin(), asset.begin() + 15});
-    assert(!konngara_intro_preview() && starts == before);
+    assert(!konngara_intro_play() && starts == before);
     assert(test_heap_count == 0 && test_heap_bytes == 0);
     write_bad({asset.begin(), asset.end() - 1});
-    assert(!konngara_intro_preview() && starts == before);
+    assert(!konngara_intro_play() && starts == before);
     assert(test_heap_count == 0 && test_heap_bytes == 0);
     write_bad(bad);
-    assert(!konngara_intro_preview() && starts == before);
+    assert(!konngara_intro_play() && starts == before);
     assert(REG_WININ == 0x1919 && test_bgs[0].priority == 0);
     assert(std::rename("nitro:/konngara_intro.saved", "nitro:/konngara_intro.bin") == 0);
     assert(test_heap_count == 0 && test_heap_bytes == 0 && test_obj_attempts == obj_attempts);
-    std::puts("Konngara allocations: 20 full replays, both malloc failures, audio/open/invalid-file failures return to zero live heap allocations; zero OBJ requests");
+    std::puts("Konngara allocations: production entry, both malloc failures, audio/open/invalid-file failures return to zero live heap allocations; zero OBJ requests");
     assert(test_vram.before == 0xDEADBEEF && test_vram.after == 0xDEADBEEF);
-    std::puts("Konngara: all 711 source frames, odd-line/wrapped scroll, strip pan, four SFX9 cues, palette composition, replay/failure cleanup and fullscreen priority restoration passed");
+    std::puts("Konngara: all 711 production source frames, odd-line/wrapped scroll, strip pan, four SFX9 cues, palette composition, failure cleanup and fullscreen priority restoration passed");
 }

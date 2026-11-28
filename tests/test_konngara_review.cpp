@@ -125,6 +125,13 @@ unsigned test_kikuri_music_tick=0;
 bool test_kikuri_tick_available=true;
 bool test_kikuri_manual_ticks=false;
 int test_elis_music_starts=0;
+int test_sariel_music_starts=0;
+int test_sariel_form2_starts=0;
+int test_sariel_form2_prepares=0;
+bool music_prepare_track(NativeTrackId id) {
+    assert(id==NATIVE_SHUGEN && !g_canvas_target); // before rebuilding Sariel graphics
+    ++test_sariel_form2_prepares;return true;
+}
 bool music_playback_tick(unsigned &tick) {
     if(!test_kikuri_tick_available) return false;
     tick=test_kikuri_music_tick;
@@ -135,6 +142,8 @@ void music_pause() { ++test_mima_pauses; }
 void music_resume() { ++test_mima_resumes; }
 bool music_play_track(NativeTrackId id)
 {
+    if(id==NATIVE_TENSI) {++test_sariel_music_starts;return true;}
+    if(id==NATIVE_SHUGEN) {++test_sariel_form2_starts;return true;}
     if(id==NATIVE_KAMI) {
         if(test_kikuri_native_running) return true; // production music_play_track is idempotent
         ++test_kikuri_music_starts;test_kikuri_music_tick=0;
@@ -1421,4 +1430,5 @@ void test_mima_stage10()
 #include "test_score_extends_flow.cpp"
 #include "test_yuugenmagan_flow.cpp"
 #include "test_elis_stage15.cpp"
+#include "test_sariel_stage20.cpp"
 #include "test_pellet_flow.cpp"

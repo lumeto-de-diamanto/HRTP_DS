@@ -92,9 +92,11 @@ class KonngaraAssets(unittest.TestCase):
         self.assertEqual(trace[476:489], [(3, y, y, 15, -1, 0) for y in range(400, -1, -32)])
         source = Path('source/main.cpp').read_text()
         navigation=source.split('static bool stage_navigate(',1)[1].split('#ifndef HRTP_GAME_FLOW_TEST',1)[0]
-        # Completed bosses have no alternate review shortcuts.
+        # Completed bosses retain no alternate review or direct-form shortcuts.
         for key in ('A','B','L','R','X','Y'):
             self.assertNotRegex(navigation,rf'\bKEY_{key}\b')
+        self.assertNotIn('bool sariel_form2',source)
+        self.assertNotIn('dev second-form',source)
         for shortcut in ('konngara_intro_preview()','konngara_art_preview()','konngara_combat_review(',
                          'mima_art_review(', 'mima_phase1_review(', 'kikuri_art_review(', 'kikuri_phase1_review(',
                           'yuugenmagan_art_review(', 'yuugenmagan_phase1_review(',

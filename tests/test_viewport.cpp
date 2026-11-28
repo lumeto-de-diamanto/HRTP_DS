@@ -8,6 +8,7 @@
 #include <string>
 #include <vector>
 #include "heap_probe.hpp"
+#include "test_timing.hpp"
 #include "camera.hpp"
 #include "canvas.hpp"
 #include "video.hpp"
@@ -50,6 +51,8 @@
 
 std::vector<int> test_effects;
 void mdrv2_se_play(int id) { test_effects.push_back(id); }
+std::vector<int> test_effect_stops;
+void sfx_stop(int id) { test_effect_stops.push_back(id); }
 void test_stage_entrances();
 void test_konngara_review();
 void test_konngara_stage20();
@@ -62,6 +65,8 @@ void test_bombs();
 void test_mima_review();
 void test_kikuri_art();
 void test_kikuri_render();
+void test_sariel();
+void test_sariel_stage20();
 void test_kikuri_stage15();
 void test_yuugenmagan();
 void test_yuugenmagan_phase1();
@@ -1671,7 +1676,7 @@ int main()
         {"player death",test_player_death},{"bombs",test_bombs},
         {"Mima art",test_mima_review},{"Mima combat",test_mima_phase1_review},
         {"Kikuri art",test_kikuri_art},{"Kikuri defeat",test_kikuri_defeat},
-        {"Kikuri renderer",test_kikuri_render},{"Stage15",test_kikuri_stage15},
+        {"Kikuri renderer",test_kikuri_render},{"Stage15",test_kikuri_stage15},{"Sariel opening",test_sariel},{"Sariel Stage20",test_sariel_stage20},
         {"score extends",test_score_extends_flow},
         {"pellet defenses",test_pellet_flow},
         {"Reimu transitions",check_player_transitions},
@@ -1690,6 +1695,7 @@ int main()
         // Stage10 covers three complete entry/defeat/results runs plus both
         // fatal-menu choices and cross-boss cache handoffs under one watchdog.
         test_begin_case(test.name,test.run==test_yuugenmagan_stage10 ? 20000 : test.run==test_kikuri_stage15 ? 10000 : 100000);
+        TestTiming timing(test.name);
         test.run();
     }
     assert(test_vram.before == 0xDEADBEEF && test_vram.after == 0xDEADBEEF);

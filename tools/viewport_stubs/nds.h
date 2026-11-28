@@ -24,6 +24,7 @@ inline u16 *BG_BMP_RAM_SUB(int n) { return test_sub_vram.pixels+n*8192; }
 inline size_t test_dma_fill_bytes{}, test_dma_copy_calls{};
 inline size_t test_dma_copy_bytes{};
 inline void (*test_dma_fill_hook)() = nullptr;
+inline void (*test_dma_copy_hook)(void *,size_t) = nullptr;
 inline uintptr_t test_dma_clean_start{}, test_dma_clean_end{};
 inline void DC_FlushRange(const void *in, size_t size) {
     test_dma_clean_start = reinterpret_cast<uintptr_t>(in);
@@ -47,6 +48,7 @@ inline void dmaCopyHalfWords(int, const void *in, void *out, size_t size) {
     assert(address >= test_dma_clean_start && address + size <= test_dma_clean_end);
     assert(!(reinterpret_cast<uintptr_t>(in) & 1) && !(reinterpret_cast<uintptr_t>(out) & 1) && !(size & 1));
     std::memcpy(out, in, size);
+    if(test_dma_copy_hook) test_dma_copy_hook(out,size);
 }
 enum { MODE_5_2D, VRAM_A_MAIN_BG_0x06000000, VRAM_B_MAIN_BG_0x06020000, VRAM_C_LCD, VRAM_D_LCD, VRAM_E_MAIN_SPRITE, VRAM_D_MAIN_BG_0x06040000, VRAM_C_SUB_BG };
 enum { BgType_Text4bpp, BgType_Bmp16, BgType_Bmp8, BgSize_T_512x256, BgSize_T_256x256, BgSize_B16_256x256, BgSize_B8_256x256, BgSize_B8_512x256, BgSize_B8_128x128 };
@@ -93,7 +95,9 @@ inline int bgInitHidden(int id, int type, int size, int map, int tile) { bgInit(
 inline int bgInitSub(int id,int type,int size,int map,int tile) { return bgInit(id+4,type,size,map,tile); }
 inline void bgWrapOn(int id) { test_bgs[id].wrap=true; }
 inline void bgSetPriority(int id, int priority) { test_bgs[id].priority = priority; }
+inline int bgGetPriority(int id) { return test_bgs[id].priority; }
 inline void bgSetScroll(int id, int x, int y) { test_bgs[id].x = x; test_bgs[id].y = y; }
+inline void bgSetScrollf(int id, int x, int y) { assert(x%256==0 && y%256==0);bgSetScroll(id,x/256,y/256); }
 inline void bgSetScale(int id, int sx, int sy) { test_bgs[id].sx = sx; test_bgs[id].sy = sy; }
 inline void (*test_bg_update_hook)() = nullptr;
 inline void bgUpdate() { if (test_bg_update_hook) test_bg_update_hook(); }

@@ -45,8 +45,10 @@ The rom file `hrtp_ds.nds` will then appear.
 
 For focused host runs, append `TEST_SUITE=gameplay`, `graphics` or `audio` to
 `make test` or `make sanitize` (the default is `all`). `HOST_CXX` selects the host
-compiler. Unchanged host executables and graphics fixtures are content-cached
-under `build/`; assertions still run every time. `make clean` clears the cache.
+compiler. Host compilation units, executables and graphics fixtures are
+content-cached under `build/`; a changed source/header recompiles only affected
+units. Compiler/flag changes and corrupt objects invalidate reuse. Assertions
+still run every time: test results are never cached. `make clean` clears the cache.
 
 ## Current status
 
@@ -71,13 +73,13 @@ under `build/`; assertions still run every time. `make clean` clears the cache.
 * [x] Music and SFX engine
   * [x] Music
   * [x] SFX
-* [ ] Bosses
+* [x] Bosses
   * [x] SinGyoku
   * [x] YuugenMagan
   * [x] Mima
   * [x] Elis
   * [x] Kikuri
-  * [ ] Sariel
+  * [x] Sariel
   * [x] Konngara
 * [ ] Other screens
   * [ ] Start-up screen
@@ -115,9 +117,7 @@ Current controls:
   (and serve the orb at the start of a card stage)
 * **X**, or **A + B twice** — bomb.
 * **START** — pause/resume.
-* **SELECT + d-pad** — dev stage navigator (←/→: stage, ↑/↓: scene;
-  Shrine, Makai 6–15 and all Jigoku scenes have five stages;
-  Makai 16–20 still has four while Sariel is unimplemented)
+* **SELECT + d-pad** — dev stage navigator (←/→: stage, ↑/↓: scene)
 
 ## AI disclaimer
 

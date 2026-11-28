@@ -65,11 +65,14 @@ std::vector<u16> composed_souls() {
 }
 void match(const std::vector<u8> &source,const KikuriPhase1State &state,bool indigo=false) {
     const auto *bg=reinterpret_cast<const u8*>(BG_BMP_RAM(4));
+    unsigned quarter[16][3];
+    for(int p=0;p<16;++p) for(int c=0;c<3;++c)
+        quarter[p][c]=component(source,p,c,state.flash,state.lightball_step)/4;
     for(int y=0;y<192;++y) for(int x=0;x<256;++x) {
         unsigned rgb[3]{};
         for(int dy=0;dy<2;++dy) for(int dx=0;dx<2;++dx) {
             const int p=source[48+(16+y*2+dy)*640+(camera.left+x)*2+dx];
-            for(int c=0;c<3;++c) rgb[c]+=component(source,p,c,state.flash,state.lightball_step)/4;
+            for(int c=0;c<3;++c) rgb[c]+=quarter[p][c];
         }
         const u16 expected=RGB15(rgb[0]>>3,rgb[1]>>3,rgb[2]>>3);
         assert(BG_PALETTE[bg[y*512+camera.left+x]]==(indigo ? video_bomb_indigo(expected) : expected));

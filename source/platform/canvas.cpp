@@ -130,7 +130,7 @@ void canvas_buffer_prepare()
 
 bool canvas_buffer_ready() { return g_canvas_target && prepared; }
 
-bool canvas_buffer_present(bool already_gated)
+bool canvas_buffer_present(bool already_gated, bool sparse_runs)
 {
     if (!canvas_buffer_ready() || (!already_gated && (REG_VCOUNT < 192 || REG_VCOUNT >= 200))) return false;
     if(!already_gated) video_canvas_effect_commit();
@@ -146,6 +146,23 @@ bool canvas_buffer_present(bool already_gated)
             }
             dmaCopyHalfWords(3,canvas_at(0,first*8),BG_BMP_RAM(CANVAS_BMP_BLOCK)+first*8*256,
                              (row-first+1)*8*CANVAS_W*sizeof(u16));
+            continue;
+        }
+        if(sparse_runs) {
+            // A3's separated lasers/rays/particles otherwise stream transparent
+            // full-width gaps. Merge gaps of up to two tiles to bound DMA setup
+            // overhead, but never upload the large empty spaces between actors.
+            int first=-1,last=-1;
+            auto publish=[&]() {
+                for(int y=row*8;y<row*8+8;++y)
+                    dmaCopyHalfWords(3,canvas_at(first*8,y),BG_BMP_RAM(CANVAS_BMP_BLOCK)+y*256+first*8,(last-first+1)*16);
+            };
+            for(int bit=0;bit<32;++bit) if(mask&(u32(1)<<bit)) {
+                if(first<0) first=last=bit;
+                else if(bit-last<=3) last=bit;
+                else {publish();first=last=bit;}
+            }
+            if(first>=0) publish();
             continue;
         }
         int first=0,last=31;

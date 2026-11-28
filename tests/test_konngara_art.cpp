@@ -1,4 +1,4 @@
-// Actual KGA1 renderer/loader/preview against a separately decoded source page.
+// Production combat/slash/defeat renderers against a separately decoded source page.
 #include <nds.h>
 #include <algorithm>
 #include <cassert>
@@ -10,7 +10,6 @@
 #include <utility>
 #include <vector>
 #include "heap_probe.hpp"
-#include "konngara_art_render.hpp"
 #include "konngara_combat_render.hpp"
 #include "boss_gfx.hpp"
 #include "main/player/player.hpp"
@@ -25,9 +24,7 @@ bool player_is_hit;
 bool player_is_invincible() { return true; }
 const PlayerState &player_get_state() { static PlayerState player{304,368,PLAYER,0}; return player; }
 namespace {
-bool allow_music = true, playing;
-int starts, stops, sfx_stops, sounds, ticks;
-std::vector<u8> preview;
+int stops;
 std::vector<u8> defeat_reference;
 std::vector<int> defeat_sounds;
 int defeat_ticks=0,defeat_checked=0;
@@ -64,44 +61,6 @@ void compose_object(std::vector<u16> &pixels, int slot)
         }
 }
 
-void check_frame(const u8 *reference, int left, bool full)
-{
-    if (full) {
-        for (int y = 0; y < VIEW_H; ++y)
-            for (int x = 0; x < VIEW_W; ++x)
-                assert(*canvas_at(x, y) == expected(reference, x + left, y));
-    } else {
-        for (int y : {0, 23, 24, 32, 47, 60, 96, 191})
-            for (int x : {0, 17, 64, 127, 128, 192, 255})
-                assert(*canvas_at(x, y) == expected(reference, x + left, y));
-    }
-}
-
-void observe()
-{
-    assert(playing && ticks < 681);
-    int index;
-    bool full;
-    if (ticks < 360) {
-        index = ticks / 30;
-        full = ticks % 30 == 0;
-    } else {
-        const int frame = ticks - 360;
-        const int keyframes[] = {50, 60, 100, 120, 140, 160, 170};
-        index = frame < 10 ? 12 : 13;
-        full = frame == 0 || frame == 10;
-        for (int cel = 0; cel < 7; ++cel) if (frame >= keyframes[cel]) {
-            index = 14 + cel;
-            full |= frame == keyframes[cel];
-        }
-    }
-    check_frame(preview.data() + index * frame_bytes, 32, full);
-    assert(sounds == int(ticks >= 410));
-    assert(REG_WININ == 0x1D1D && test_bgs[0].priority == 1 && camera.left == 64);
-    assert(test_objs[OAM_SLOT_HUD_LIVES].priority == 1 && test_objs[OAM_SLOT_ORB_ARROW].priority == 1);
-    ++ticks;
-}
-
 void check_defeat_frame(int tick)
 {
     const unsigned count=dword(defeat_reference.data());
@@ -127,17 +86,9 @@ void observe_defeat()
 }
 }
 
-bool music_play_track(NativeTrackId track)
-{
-    assert(track == NATIVE_ALICE && REG_WININ == 0x1D1D && *canvas_at(0, 0) == 0x8000);
-    ++starts; playing = allow_music;
-    return playing;
-}
-void music_stop() { ++stops; playing = false; }
-void sfx_stop() { ++sfx_stops; }
+void music_stop() { ++stops; }
 void mdrv2_se_play(int id) {
-    if(defeat_testing) { assert(!playing && id==7);defeat_sounds.push_back(defeat_ticks-1); }
-    else { assert(playing && id == 8 && ticks == 410); ++sounds; }
+    assert(defeat_testing && id==7);defeat_sounds.push_back(defeat_ticks-1);
 }
 
 int main()
@@ -149,140 +100,13 @@ int main()
                     std::chrono::duration<double>(now-started).count());
         std::fflush(stdout); started=now;
     };
-    std::puts("  artwork: source pixels, preview lifecycles, combat, hybrid and defeat");
+    std::puts("  artwork: production combat, hybrid and defeat");
     std::fflush(stdout);
-    const auto asset = read("nitro:/konngara_art.bin");
-    const auto commands = read("commands.bin");
-    preview = read("preview.bin");
-    assert(preview.size() == 21 * frame_bytes);
-    assert(konngara_art_asset_valid(asset.data(), asset.size()));
-    assert(!konngara_art_asset_valid(nullptr, asset.size()));
-    for (size_t size : {size_t(0), size_t(16), size_t(128215), asset.size() - 1})
-        assert(!konngara_art_asset_valid(asset.data(), size));
-    auto bad = asset;
-    for (size_t offset : {size_t(0), size_t(4), size_t(6), size_t(8), size_t(10),
-                          size_t(12), size_t(16), size_t(64), size_t(68)}) {
-        bad[offset] = 255;
-        assert(!konngara_art_asset_valid(bad.data(), bad.size()));
-        bad[offset] = asset[offset];
-    }
-    const unsigned patch = dword(asset.data() + 64);
-    bad[patch] = bad[patch + 1] = 255;
-    assert(!konngara_art_asset_valid(bad.data(), bad.size()));
-    bad = asset; bad[patch + 2] = 0;
-    assert(!konngara_art_asset_valid(bad.data(), bad.size()));
-    bad = asset; bad[patch + 3] = 1;
-    assert(!konngara_art_asset_valid(bad.data(), bad.size()));
-
     video_init(); canvas_init(); camera.left = 64;
     for (int i = 0; i < 256; ++i) { BG_PALETTE[i] = i; SPRITE_PALETTE[i] = i ^ 0x7fff; }
-    const std::vector<u16> resident(std::begin(test_vram.pixels), std::end(test_vram.pixels));
     const std::vector<u16> bgpal(std::begin(BG_PALETTE), std::end(BG_PALETTE));
     const std::vector<u16> objpal(std::begin(SPRITE_PALETTE), std::end(SPRITE_PALETTE));
     const auto obj_attempts = test_obj_attempts;
-    {
-        KonngaraArtwork art;
-        assert(!art.draw() && !art.reset() && !art.slash_put(0));
-        assert(!art.set_direction(KonngaraDirection::Right));
-        assert(!art.set_expression(KonngaraExpression::Closed));
-        for (int fail = 0; fail < 3; ++fail) {
-            test_heap_fail_after = fail;
-            assert(!art.load() && !art.draw());
-            assert(test_heap_count == 0 && test_heap_bytes == 0);
-        }
-        test_heap_fail_after = -1;
-        assert(art.load());
-        assert(test_heap_count == 3 && test_heap_bytes == asset.size() + 128000 + 131072);
-        auto allocations = test_heap_attempts;
-        assert(art.load() && test_heap_attempts == allocations);
-        assert(!art.set_hit_flash(true));
-        test_heap_fail_after = 0;
-        assert(!art.prepare_hit_flash() && test_heap_count == 3);
-        test_heap_fail_after = -1;
-        assert(art.prepare_hit_flash() && test_heap_count == 4);
-        allocations = test_heap_attempts;
-        assert(art.prepare_hit_flash() && test_heap_attempts == allocations);
-        assert(!art.set_direction(KonngaraDirection(-1)) && !art.set_direction(KonngaraDirection(3)));
-        assert(!art.set_expression(KonngaraExpression(-1)) && !art.set_expression(KonngaraExpression(4)));
-        assert(!art.slash_put(-1) && !art.slash_put(7) && !art.draw(-1) && !art.draw(65));
-        const unsigned count = dword(commands.data());
-        assert(commands.size() == 4 + count * (8 + frame_bytes));
-        for (unsigned i = 0; i < count; ++i) {
-            const u8 *command = commands.data() + 4 + i * (8 + frame_bytes);
-            const int op = dword(command), arg = dword(command + 4);
-            bool okay = false;
-            switch (op) {
-            case 0: okay = art.reset(); break;
-            case 1: okay = art.set_direction(KonngaraDirection(arg)); break;
-            case 2: okay = art.set_expression(KonngaraExpression(arg)); break;
-            case 3: okay = art.slash_put(arg); break;
-            case 4: okay = art.set_hit_flash(arg); break;
-            }
-            assert(okay);
-            for (int left : {0, 1, 32, 63, 64}) {
-                assert(art.draw(left));
-                check_frame(command + 8, left, true);
-            }
-            assert(test_heap_attempts == allocations && test_obj_attempts == obj_attempts);
-        }
-        art.release(); art.release();
-        assert(!art.draw() && test_heap_count == 0 && test_heap_bytes == 0);
-        assert(art.load()); // explicit release/reload and destructor ownership
-    }
-    assert(test_heap_count == 0 && test_heap_bytes == 0);
-    checkpoint("source artwork/validation");
-    for (int frame = -1; frame <= 201; ++frame) {
-        const int frames[] = {50, 60, 100, 120, 140, 160, 170};
-        int expected_cel = -1;
-        for (int i = 0; i < 7; ++i) if (frame == frames[i]) expected_cel = i;
-        assert(konngara_slash_cel_on_frame(frame) == expected_cel);
-    }
-    test_vblank_hook = observe;
-    for (int fail = 0; fail < 3; ++fail) {
-        test_heap_fail_after = fail;
-        assert(!konngara_art_preview() && starts == 0);
-        assert(test_heap_count == 0 && test_heap_bytes == 0);
-    }
-    test_heap_fail_after = -1;
-    for (int repeat = 0; repeat < 20; ++repeat) {
-        ticks = sounds = 0;
-        assert(konngara_art_preview() && ticks == 681 && sounds == 1);
-        assert(starts == repeat + 1 && stops == repeat + 1 && sfx_stops == repeat + 1);
-        assert(test_heap_count == 0 && test_heap_bytes == 0 && test_obj_attempts == obj_attempts);
-        assert(REG_WININ == 0x1919 && test_bgs[0].priority == 0 && camera.left == 64);
-        assert(test_objs[OAM_SLOT_HUD_LIVES].priority == 0 && test_objs[OAM_SLOT_ORB_ARROW].priority == 0);
-        assert(std::all_of(canvas_at(0, 0), canvas_at(0, VIEW_H), [](u16 p) { return p == 0; }));
-    }
-    {
-        CanvasForegroundScope outer;
-        ticks = sounds = 0;
-        assert(konngara_art_preview() && ticks == 681 && REG_WININ == 0x1D1D);
-        assert(test_heap_count == 0 && test_heap_bytes == 0);
-    }
-    test_vblank_hook = nullptr;
-    allow_music = false;
-    assert(!konngara_art_preview() && test_heap_count == 0 && test_heap_bytes == 0);
-    const int before = starts;
-    assert(std::rename("nitro:/konngara_art.bin", "nitro:/konngara_art.saved") == 0);
-    assert(!konngara_art_preview() && starts == before);
-    auto write = [](const std::vector<u8> &bytes) {
-        std::ofstream file("nitro:/konngara_art.bin", std::ios::binary);
-        file.write(reinterpret_cast<const char *>(bytes.data()), bytes.size());
-    };
-    for (const auto &bytes : {std::vector<u8>(asset.begin(), asset.begin() + 15),
-                             std::vector<u8>(asset.begin(), asset.end() - 1), bad}) {
-        write(bytes);
-        assert(!konngara_art_preview() && starts == before);
-        assert(test_heap_count == 0 && test_heap_bytes == 0);
-    }
-    assert(std::rename("nitro:/konngara_art.saved", "nitro:/konngara_art.bin") == 0);
-    assert(std::equal(bgpal.begin(), bgpal.end(), BG_PALETTE));
-    assert(std::equal(objpal.begin(), objpal.end(), SPRITE_PALETTE));
-    for (size_t i = 0; i < resident.size(); ++i)
-        if (i < 0x40000 / 2 || i >= 0x40000 / 2 + 256 * 192) assert(resident[i] == test_vram.pixels[i]);
-    assert(REG_WININ == 0x1919 && test_bgs[0].priority == 0 && test_obj_attempts == obj_attempts);
-    assert(test_vram.before == 0xDEADBEEF && test_vram.after == 0xDEADBEEF);
-    checkpoint("20 preview replays and failure cleanup");
     {
         const auto gpu_asset = read("nitro:/konngara_combat.bin");
         const auto slash_asset = read("nitro:/konngara_slash.bin");
@@ -720,9 +544,6 @@ int main()
     }
     checkpoint("defeat/failure cleanup and larger-cache compatibility");
     std::puts("Konngara defeat: independent source kuji/flash/fade/scroll pixels,421-frame timeline,44 exact SFX7 events, bounded page prefetch with zero renderer allocations, missing/malformed/mid-stream failure and full cleanup passed");
-    std::printf("Konngara artwork: all BOS directions/expressions and persistent GRZ patches match source pixels at five camera offsets; asset %zu bytes, peak owned heap %zu bytes\n",
-        asset.size(), asset.size() + 128000 + 131072);
-    std::puts("Konngara artwork: source slash keyframes/SFX8, 20 preview replays, three allocation failures, audio/file failures, HUD/camera restoration, zero OBJ requests and zero retained heap passed");
     std::puts("Konngara combat GPU: exact chronological GRP/BOS heads + palettes at five camera crops; zero camera/flash bitmap uploads; shared head +2KiB lease with tested4KiB compatibility fallback; palette/background restoration and allocation/file failure rollback passed");
     std::puts("Konngara hybrid GPU: exact first/repeat closed/aim sprites and post-slash tracking; one1342-byte BG patch, seven OBJ keys per slash, zero camera/flash uploads, stable text/actor palettes and VBlank-only presentation passed");
 }

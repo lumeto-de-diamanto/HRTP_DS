@@ -153,7 +153,10 @@ void commandHandler(uint32_t value, void *) {
 
 void sfxHandler(uint32_t value, void *) {
 #if !NS_DIAGNOSTIC_CAPTURE
-    if (sfx.ready() && !exiting) sfx.play(value);
+    if (sfx.ready() && !exiting) {
+        if ((value & 0xffff0000u) == NS_SFX_STOP_ID_FLAG) sfx.stop(value & 0xffffu);
+        else sfx.play(value);
+    }
 #else
     (void)value;
 #endif

@@ -29,11 +29,13 @@ HDI_DUMP_STAMP   := $(HDI_DUMP_DIR)/.stamp
 # under -j. A stamp alone cannot describe an implicit rule's missing input.
 HDI_GRP_NAMES := $(addprefix ST,0 1 2 3 4 5 6) BOSS1 BOSS2 BOSS3 BOSS4 BOSS5 CLEAR3 BOSS7_D1 BOSS8_A1 $(addprefix BOSS8_D,1 2 3 4)
 HDI_FILES := $(PACKFILE) $(addprefix $(HDI_DUMP_DIR)/,$(addsuffix .GRP,$(HDI_GRP_NAMES))) $(HDI_DUMP_DIR)/BOSS8.GRZ
+HDI_FILES += $(addprefix $(HDI_DUMP_DIR)/,BOSS6_L.GRP BOSS6_H.GRP BOSS6_A1.GRP BOSS6_A2.GRP BOSS6_A3.GRP BOSS6_A4.GRP BOSS6_A5.GRP BOSS6_A6.GRP)
 PACKFILE_NAMES := MIKO.PTN MIKO_AC2.BOS MIKO_AC.BOS STG.PTN KUZI1.GRC KUZI2.GRC BOSS1.BOS BOSS1_2.BOS BOSS1_3.BOS BOSS3_1.BOS BOSS3_2.BOS BOSS8_1.BOS BOSS8_E1.BOS BOSS8_E2.BOS $(addprefix STAGE,$(addsuffix .DAT,$(SCENES)))
 PACKFILE_NAMES += BOSS3_M.PTN
 PACKFILE_NAMES += TAMASII.BOS TAMASII2.BOS TAMAYEN.PTN
 PACKFILE_NAMES += BOSS2.BOS
 PACKFILE_NAMES += BOSS5.BOS BOSS5_2.BOS BOSS5_3.BOS BOSS5_GR.GRC
+PACKFILE_NAMES += BOSS6_1.BOS BOSS6_2.BOS BOSS6_3.BOS BOSS6GR1.GRC BOSS6GR2.GRC BOSS6GR3.GRC BOSS6GR4.GRC
 PACKFILE_FILES := $(addprefix $(PACKFILE_DIR)/,$(PACKFILE_NAMES))
 BACKGROUND_BINS := $(addprefix $(NITROFS_DIR)/,$(addsuffix .bin,st0 st1 st2 st3 st4 st5 st6 boss1 boss3))
 
@@ -83,6 +85,27 @@ assets: $(SPRITES_DIR)/RadarIcons.h
 assets: $(NITROFS_DIR)/kikuri_art.bin
 assets: $(NITROFS_DIR)/yuugenmagan_art.bin
 assets: $(NITROFS_DIR)/elis_art.bin
+assets: $(NITROFS_DIR)/sariel_art.bin $(NITROFS_DIR)/sariel_arena3.bin
+assets: $(NITROFS_DIR)/sariel_indexed.bin $(NITROFS_DIR)/sariel_arena4.bin $(NITROFS_DIR)/sariel_effects.bin $(NITROFS_DIR)/sariel_return.bin $(NITROFS_DIR)/sariel_arena2_native.bin
+assets: $(NITROFS_DIR)/sariel_form_change.bin
+assets: $(NITROFS_DIR)/sariel_form2.bin
+assets: $(SPRITES_DIR)/SarielLeaf.h
+
+$(SPRITES_DIR)/SarielLeaf.h: $(addprefix $(ASSETS_DIR)/sprites/,leaf_s.bmp leaf_l.bmp leaf_r.bmp) $(PACKFILE_DIR)/BOSS6GR4.GRC $(TOOLS_DIR)/sariel_leaves.py $(TOOLS_DIR)/mono_bmp_to_h.py
+	$(PYTHON) $(TOOLS_DIR)/sariel_leaves.py $(ASSETS_DIR)/sprites $(PACKFILE_DIR) $@
+
+$(NITROFS_DIR)/sariel_form2.bin: $(HDI_DUMP_DIR)/BOSS6_A6.GRP $(TOOLS_DIR)/sariel_form2.py $(TOOLS_DIR)/sariel_to_bin.py $(TOOLS_DIR)/grp_to_bin.py
+	@mkdir -p $(dir $@)
+	$(PYTHON) $(TOOLS_DIR)/sariel_form2.py $(HDI_DUMP_DIR) $@
+
+$(NITROFS_DIR)/sariel_form_change.bin: $(NITROFS_DIR)/sariel_art.bin $(NITROFS_DIR)/sariel_indexed.bin $(NITROFS_DIR)/sariel_arena4.bin $(addprefix $(HDI_DUMP_DIR)/,BOSS6_A1.GRP BOSS6_A2.GRP BOSS6_A3.GRP BOSS6_A4.GRP BOSS6_A5.GRP BOSS6_A6.GRP) $(TOOLS_DIR)/sariel_form_change.py $(TOOLS_DIR)/sariel_to_bin.py $(TOOLS_DIR)/grp_to_bin.py
+	$(PYTHON) $(TOOLS_DIR)/sariel_form_change.py $(HDI_DUMP_DIR) $(NITROFS_DIR) $@
+
+$(NITROFS_DIR)/sariel_indexed.bin $(NITROFS_DIR)/sariel_arena4.bin $(NITROFS_DIR)/sariel_effects.bin $(NITROFS_DIR)/sariel_return.bin $(NITROFS_DIR)/sariel_arena2_native.bin &: $(NITROFS_DIR)/sariel_art.bin $(NITROFS_DIR)/sariel_arena3.bin $(addprefix $(HDI_DUMP_DIR)/,BOSS6_A1.GRP BOSS6_A2.GRP BOSS6_A3.GRP BOSS6_A4.GRP) $(addprefix $(PACKFILE_DIR)/,BOSS6_1.BOS BOSS6_2.BOS BOSS6_3.BOS BOSS6GR1.GRC BOSS6GR2.GRC BOSS6GR3.GRC) $(TOOLS_DIR)/sariel_indexed.py $(TOOLS_DIR)/sariel_to_bin.py $(TOOLS_DIR)/grp_to_bin.py
+	$(PYTHON) $(TOOLS_DIR)/sariel_indexed.py $(HDI_DUMP_DIR) $(PACKFILE_DIR) $(NITROFS_DIR)/sariel_indexed.bin
+
+$(NITROFS_DIR)/sariel_art.bin $(NITROFS_DIR)/sariel_arena3.bin &: $(addprefix $(HDI_DUMP_DIR)/,BOSS6_L.GRP BOSS6_H.GRP BOSS6_A1.GRP BOSS6_A2.GRP BOSS6_A3.GRP) $(addprefix $(PACKFILE_DIR)/,BOSS6_1.BOS BOSS6_2.BOS BOSS6_3.BOS BOSS6GR1.GRC BOSS6GR2.GRC BOSS6GR3.GRC) $(ASSETS_DIR)/sprites/interleave.bmp $(ASSETS_DIR)/sprites/shape8x8.bmp $(TOOLS_DIR)/sariel_to_bin.py $(TOOLS_DIR)/grp_to_bin.py $(TOOLS_DIR)/mono_bmp_to_h.py
+	$(PYTHON) $(TOOLS_DIR)/sariel_to_bin.py $(HDI_DUMP_DIR) $(PACKFILE_DIR) $(ASSETS_DIR)/sprites/interleave.bmp $(NITROFS_DIR)/sariel_art.bin
 
 $(NITROFS_DIR)/elis_art.bin: $(PACKFILE_DIR)/BOSS5.BOS $(PACKFILE_DIR)/BOSS5_2.BOS $(PACKFILE_DIR)/BOSS5_3.BOS $(PACKFILE_DIR)/BOSS5_GR.GRC $(HDI_DUMP_DIR)/BOSS5.GRP $(ASSETS_DIR)/sprites/shape8x8.bmp $(TOOLS_DIR)/elis_to_bin.py $(TOOLS_DIR)/bos_to_h.py $(TOOLS_DIR)/grp_to_bin.py $(TOOLS_DIR)/halve_image.py
 	$(PYTHON) $(TOOLS_DIR)/elis_to_bin.py $(PACKFILE_DIR) $(HDI_DUMP_DIR)/BOSS5.GRP $@

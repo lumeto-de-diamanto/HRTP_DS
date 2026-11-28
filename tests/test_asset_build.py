@@ -58,6 +58,16 @@ class AssetBuildTests(unittest.TestCase):
                 self.assertIn('nitrofs/kikuri_art.bin', before)
                 self.assertIn('nitrofs/yuugenmagan_art.bin', before)
                 self.assertIn('nitrofs/elis_art.bin', before)
+                self.assertIn('nitrofs/sariel_art.bin', before)
+                self.assertIn('nitrofs/sariel_arena3.bin', before)
+                self.assertIn('nitrofs/sariel_indexed.bin', before)
+                self.assertIn('nitrofs/sariel_arena4.bin', before)
+                self.assertIn('nitrofs/sariel_effects.bin', before)
+                self.assertIn('nitrofs/sariel_return.bin', before)
+                self.assertIn('nitrofs/sariel_arena2_native.bin', before)
+                self.assertIn('nitrofs/sariel_form_change.bin', before)
+                self.assertIn('nitrofs/sariel_form2.bin', before)
+                self.assertIn('assets/processed/sprites/SarielLeaf.h', before)
                 for name in ('Missile','PelletCloud','Pillar'):
                     self.assertIn(f'assets/processed/sprites/{name}.h', before)
                 self.assertIn('assets/processed/backgrounds/MimaPaletteFx.h', before)
@@ -83,6 +93,8 @@ class AssetBuildTests(unittest.TestCase):
                 # Recover each half of a converter's paired output, as well as
                 # missing extraction members with their old stamps still present.
                 for path in ('nitrofs/st0.bin', 'assets/processed/backgrounds/boss1.h',
+                              'nitrofs/sariel_form2.bin',
+                              'assets/processed/sprites/SarielLeaf.h', 'assets/packfile/BOSS6GR4.GRC',
                              'assets/packfile/STAGE0.DAT', 'assets/hdi_dump/BOSS8_D2.GRP',
                              'nitrofs/konngara_art.bin', 'nitrofs/konngara_combat.bin', 'nitrofs/konngara_slash.bin', 'assets/packfile/BOSS8_E1.BOS',
                               'assets/hdi_dump/BOSS8.GRZ', 'nitrofs/konngara_defeat.bin',
@@ -100,7 +112,9 @@ class AssetBuildTests(unittest.TestCase):
                                    'assets/packfile/TAMAYEN.PTN',
                                    'nitrofs/yuugenmagan_art.bin', 'assets/hdi_dump/BOSS2.GRP',
                                     'assets/packfile/BOSS2.BOS',
-                                    'nitrofs/elis_art.bin', 'assets/hdi_dump/BOSS5.GRP',
+                                     'nitrofs/elis_art.bin', 'assets/hdi_dump/BOSS5.GRP',
+                                        'nitrofs/sariel_art.bin', 'nitrofs/sariel_arena3.bin', 'nitrofs/sariel_indexed.bin', 'nitrofs/sariel_arena4.bin', 'nitrofs/sariel_effects.bin', 'nitrofs/sariel_return.bin', 'nitrofs/sariel_arena2_native.bin', 'nitrofs/sariel_form_change.bin', 'assets/hdi_dump/BOSS6_L.GRP', 'assets/hdi_dump/BOSS6_H.GRP', 'assets/hdi_dump/BOSS6_A1.GRP', 'assets/hdi_dump/BOSS6_A2.GRP', 'assets/hdi_dump/BOSS6_A3.GRP', 'assets/hdi_dump/BOSS6_A4.GRP', 'assets/hdi_dump/BOSS6_A5.GRP', 'assets/hdi_dump/BOSS6_A6.GRP',
+                                      'assets/packfile/BOSS6_1.BOS', 'assets/packfile/BOSS6_2.BOS', 'assets/packfile/BOSS6_3.BOS', 'assets/packfile/BOSS6GR1.GRC', 'assets/packfile/BOSS6GR2.GRC', 'assets/packfile/BOSS6GR3.GRC',
                                     'assets/packfile/BOSS5.BOS', 'assets/packfile/BOSS5_2.BOS', 'assets/packfile/BOSS5_3.BOS', 'assets/packfile/BOSS5_GR.GRC',
                                   'assets/packfile/BOSS3_1.BOS', 'assets/packfile/BOSS3_2.BOS',
                                   'assets/packfile/BOSS3_M.PTN',

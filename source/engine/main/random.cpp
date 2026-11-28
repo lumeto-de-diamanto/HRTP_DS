@@ -34,10 +34,5 @@ int irand() {
 
     x[0] = t;
     counter += 362437;
-    // Bug fix (docs/ds-port-plan.md section 5): the raw uint32 sum converts
-    // to int implementation-definedly, yielding negative rolls ~half the
-    // time, which then wrap `irand() % n` into negative ranges (e.g. the
-    // portal exit force (irand() % 19) - 9 would fire at up to -27
-    // px/frame). master.lib's irand() is non-negative; keep it that way.
     return (int)((t + counter) & 0x7FFFFFFF);
 }

@@ -36,6 +36,13 @@ public:
     void stop() {
         for (unsigned i = 0; i < 2; ++i) { hw.stop(i); voices[i] = Voice{}; }
     }
+    bool stop(uint32_t id) {
+        if (!header || !id || id > header->count) return false;
+        for (unsigned i = 0; i < 2; ++i) if (voices[i].id == id) {
+            hw.stop(i); voices[i] = Voice{};
+        }
+        return true;
+    }
     void unload() { stop(); blob = nullptr; header = nullptr; samples = nullptr; }
 
     // No priority numbers: same-ID retrigger, free first, otherwise oldest.

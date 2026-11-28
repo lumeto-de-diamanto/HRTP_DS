@@ -30,6 +30,16 @@ class RomPackagingTests(unittest.TestCase):
         position, _, _, size = struct.unpack_from('<4I', cls.rom, 0x20)
         cls.arm9 = cls.rom[position:position + size]
 
+    def test_sariel_checkpoint_diagnostics_are_in_arm9(self):
+        for text in (b'LEAF + SPRAY CHECKPOINT\0', b'LEAF + RAIN CHECKPOINT\0',
+                     b'LEAF + DOUBLE SPRAY CHECKPOINT\0',
+                     b'SECOND FORM LOOP CHECKPOINT\0', b'LOOPS %d\0',
+                     b'SECOND FORM DEFEAT CHECKPOINT\0', b'PHASE %d PATTERN %d\0',
+                     b'LIMIT %d HP %d FRAME %d\0'):
+            self.assertIn(text,self.arm9)
+        self.assertIn(b'LIMIT NONE HP %d FRAME %d\0',self.arm9)
+        self.assertIn(b'MAKAI CLEARED\0',self.arm9)
+
     def test_ds_only_header_and_checksums(self):
         self.assertEqual(self.rom[0x12], 0, 'ROM must identify as DS-only, not DS+DSi')
         self.assertEqual(struct.unpack_from('<I', self.rom, 0x84)[0], 0x4000)
@@ -105,6 +115,52 @@ class RomPackagingTests(unittest.TestCase):
         self.assertEqual(struct.unpack_from('<4s5H',art),(b'ELS4',128,96,8,5,256))
         count=struct.unpack_from('<H',art,14)[0]
         self.assertEqual(len(art),61520+count*2+27024)
+
+    def test_sariel_opening_is_packaged(self):
+        art=nitro_files(self.rom)['sariel_art.bin']
+        self.assertEqual(art,Path('nitrofs/sariel_art.bin').read_bytes())
+        self.assertEqual(struct.unpack_from('<4sI',art),(b'SRA7',len(art)))
+        arena3=nitro_files(self.rom)['sariel_arena3.bin']
+        self.assertEqual(arena3,Path('nitrofs/sariel_arena3.bin').read_bytes())
+        self.assertEqual(struct.unpack_from('<4sI',arena3),(b'SA31',len(arena3)))
+        self.assertLessEqual(len(arena3),256000) # replaces intro maps inside art, not additional heap
+        indexed=nitro_files(self.rom)['sariel_indexed.bin']
+        self.assertEqual(indexed,Path('nitrofs/sariel_indexed.bin').read_bytes())
+        self.assertEqual(struct.unpack_from('<4sI',indexed),(b'SIQ2',len(indexed)))
+        arena4=nitro_files(self.rom)['sariel_arena4.bin']
+        self.assertEqual(arena4,Path('nitrofs/sariel_arena4.bin').read_bytes())
+        self.assertEqual(struct.unpack_from('<4sI',arena4),(b'SA41',len(arena4)))
+        self.assertLessEqual((len(arena3)+3)//4*4+len(arena4),256000) # BOTH preloads reuse the intro allocation
+        effects=nitro_files(self.rom)['sariel_effects.bin']
+        self.assertEqual(effects,Path('nitrofs/sariel_effects.bin').read_bytes())
+        self.assertEqual(struct.unpack_from('<4s3I',effects),(b'SFX1',4112,16,16))
+        self.assertNotIn('sariel_arena4_native.bin',nitro_files(self.rom))
+        returning=nitro_files(self.rom)['sariel_return.bin']
+        self.assertEqual(returning,Path('nitrofs/sariel_return.bin').read_bytes())
+        self.assertEqual(struct.unpack_from('<4s3I',returning),(b'SR12',8092,56,48))
+        native2=nitro_files(self.rom)['sariel_arena2_native.bin']
+        self.assertEqual(native2,Path('nitrofs/sariel_arena2_native.bin').read_bytes())
+        self.assertEqual(struct.unpack_from('<4s4I',native2),(b'SN21',len(native2),20,len(native2)-20,122880))
+        change=nitro_files(self.rom)['sariel_form_change.bin']
+        self.assertEqual(change,Path('nitrofs/sariel_form_change.bin').read_bytes())
+        self.assertEqual(struct.unpack_from('<4s3I',change),(b'SFC2',len(change),256,192))
+        self.assertLessEqual(len(change),256000) # replaces retired first-form data; no new allocation
+        form2=nitro_files(self.rom)['sariel_form2.bin']
+        self.assertEqual(form2,Path('nitrofs/sariel_form2.bin').read_bytes())
+        self.assertEqual(struct.unpack_from('<4s3I',form2),(b'SF22',len(form2),320,200))
+        self.assertEqual(struct.unpack_from('<I',form2,56)[0],145)
+        self.assertLessEqual(400000+len(form2),len(art)) # inside same old artwork allocation
+
+    def test_sariel_and_resident_audio_fit_linked_ds_heap(self):
+        files=nitro_files(self.rom);link=Path('build/arm9.map').read_text()
+        def address(symbol):
+            found=re.search(r'0x([0-9a-fA-F]+)\s+'+re.escape(symbol)+r'\s*=',link)
+            self.assertIsNotNone(found,symbol)
+            return int(found[1],16)
+        available=address('__eheap_end')-address('__end__')
+        largest_song=max(len(v) for k,v in files.items() if k.startswith('audio/native/') and k.endswith('.nsq'))
+        required=len(files['sariel_art.bin'])+len(files['sariel_indexed.bin'])+len(files['sariel_effects.bin'])+len(files['sariel_return.bin'])+262144+len(files['audio/sfx.bin'])+largest_song+65536
+        self.assertLess(required,available,'Sariel cache + resident audio +64KiB runtime reserve must fit actual ARM9 heap')
 
     def test_complete_font_is_linked_into_arm9(self):
         text = Path('assets/processed/fonts/font16x16.h').read_text()

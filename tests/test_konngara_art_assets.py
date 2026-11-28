@@ -213,38 +213,11 @@ def run_renderer(binary):
     runtime = ROOT / 'build/konngara/art-tests/runtime'
     destination = runtime / 'nitro:'
     destination.mkdir(parents=True, exist_ok=True)
-    shutil.copyfile(ROOT / 'nitrofs/konngara_art.bin', destination / 'konngara_art.bin')
     shutil.copyfile(ROOT / 'nitrofs/konngara_combat.bin', destination / 'konngara_combat.bin')
     shutil.copyfile(ROOT / 'nitrofs/konngara_slash.bin', destination / 'konngara_slash.bin')
     shutil.copyfile(ROOT / 'nitrofs/konngara_defeat.bin', destination / 'konngara_defeat.bin')
     oracle = SourcePage()
-    commands = [(0, 0)]
-    for direction in range(3):
-        commands += [(1, direction)] + [(2, expression) for expression in range(4)]
-    commands += [(0, 0), (2, 1)] + [(3, cel) for cel in range(7)]
-    commands += [(2, 3), (1, 1), (2, 0), (3, 2), (2, 1), (3, 6)]
-    commands += [(0, 0), (4, 1), (4, 0)]
-    with (runtime / 'commands.bin').open('wb') as out:
-        out.write(struct.pack('<I', len(commands)))
-        for op, arg in commands:
-            oracle.command(op, arg)
-            out.write(struct.pack('<II', op, arg))
-            out.write(oracle.frame())
-    oracle.reset()
-    with (runtime / 'preview.bin').open('wb') as out:
-        for direction in range(3):
-            oracle.command(1, direction)
-            for expression in range(4):
-                oracle.command(2, expression)
-                out.write(oracle.frame())
-        oracle.reset()
-        out.write(oracle.frame())
-        oracle.command(2, 1)
-        out.write(oracle.frame())
-        for cel in range(7):
-            oracle.command(3, cel)
-            out.write(oracle.frame())
-    # A second independent chronological oracle for the optimized hardware
+    # Independent chronological oracle for the production hardware
     # composition, including all four initial-GRP-head expressions and both
     # palettes. Same BOS decoder as gallery, never the production GPU builder.
     combat = [(0, 0)]

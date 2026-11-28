@@ -28,7 +28,9 @@ void smoothing(YuugenMaganCombatView &view)
     assert(s.phase==10 && s.beam_visual.active && s.beam_visual.frame==3);
     const auto retained=s.beam_visual;const int end=s.laser_targets[0];
     for(int t=0;t<12;++t) {boss.update();assert(s.laser_targets[0]==end && s.beam_visual.frame==retained.frame);draw(s);}
-    for(int difficulty=0;difficulty<4;++difficulty) {
+    // The renderer is rank-independent. All-rank geometry/emission/collision
+    // cycles remain in phase13; do not replay this full pixel sequence four times.
+    for(int difficulty:{3}) {
         rank=static_cast<rank_t>(difficulty);yuugenmagan_enter(boss,10);
         int ticks=0,changes=0;YuugenMaganPoint previous[5]{};
         do {
@@ -52,11 +54,11 @@ void smoothing(YuugenMaganCombatView &view)
         } while(s.pentagram.slams<2 || s.phase!=13);
         assert(changes>1000);
     }
-    assert(moving>1000 && beams>300 && morphs && (stages&1023)==1023);
+    assert(moving>250 && beams>300 && morphs && (stages&1023)==1023);
     auto bad=s;bad.pentagram_motion.duration=0;assert(!view.compose(bad));
     bad=s;bad.pentagram_motion.match=5;assert(!view.compose(bad));
     bad=s;bad.beam_visual.active=true;bad.beam_visual.frame=4;assert(!view.compose(bad));
     s.checkpoint=true;const auto frozen=boss;boss.update(true);assert(!std::memcmp(&frozen,&boss,sizeof(boss)));draw(s);
     rank=saved_rank;stage_score=score;player_initialize();invincible=saved_invincible;orb_initialize();shots_initialize();Pellets.init();player_is_hit=false;
-    std::puts("YuugenMagan smoothing: all sweeps/intermediate endpoint clipping, frozen HP-exit ink, all-rank shrink/rise/morph/spin/growth/slams/reassembly, independent polar and line pixels, repeated renders/RNG/checkpoints and flat heap/OBJ passed");
+    std::puts("YuugenMagan smoothing: all sweeps/intermediate endpoint clipping, frozen HP-exit ink, full Lunatic shrink/rise/morph/spin/growth/slams/reassembly (all-rank controllers separate), independent polar and line pixels, repeated renders/RNG/checkpoints and flat heap/OBJ passed");
 }

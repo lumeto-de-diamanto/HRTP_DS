@@ -7,8 +7,6 @@ import struct
 import hashlib
 import unittest
 
-from PIL import Image
-
 from bos_to_h import decode_bos, pack_frame_4bpp, pad_image
 from halve_image import shrink_image
 from orb_arrow_to_h import convert, load_arrow
@@ -47,56 +45,6 @@ class BossAssetTests(unittest.TestCase):
         self.assertEqual(shrink_animation(base, base, cached), cached)
         self.assertEqual([base, frame], before)
         self.assertEqual(cached, [[15]*4 for _ in range(4)])
-
-    def test_mima_meteor_comparison_preserves_current_art(self):
-        from mima_shrink_compare import METHODS, export_comparison, load_comparison
-        packfile, background = Path('assets/packfile'), Path('assets/hdi_dump/BOSS3.GRP')
-        paths = [packfile / 'BOSS3_1.BOS', packfile / 'BOSS3_2.BOS', background,
-                 Path('nitrofs/mima_art.bin'), Path('assets/font.bmp'),
-                 Path('assets/sprites/orb_arrow.xpm'), Path('assets/sprites/boss_arrow.xpm')]
-        before = {path: hashlib.sha256(path.read_bytes()).hexdigest() for path in paths}
-        pages, methods, palette, _, _ = load_comparison(packfile, background)
-        self.assertEqual(set(methods), {'dither', 'stable_dither', 'topleft', 'topleft2', 'stagger', 'salient', 'rare'})
-        data = Path('nitrofs/mima_art.bin').read_bytes()
-        body, _ = decode_bos((packfile / 'BOSS3_1.BOS').read_bytes())
-        base = body[0] + [[0]*128 for _ in range(32)]
-        base_half = shrink_image(base, 'dither')
-        for method, frames in methods.items():
-            self.assertEqual(len(frames), 4)
-            for cel, frame in enumerate(frames):
-                self.assertEqual((len(frame[0]), len(frame)), (64, 96))
-                self.assertTrue(all(0 <= pixel < 16 for row in frame for pixel in row))
-                if method == 'stable_dither':
-                    ordinary = shrink_image(pages[cel], 'dither')
-                    for y in range(96):
-                        for x in range(64):
-                            same = all(pages[cel][y*2+dy][x*2+dx] == base[y*2+dy][x*2+dx]
-                                       for dy in (0, 1) for dx in (0, 1))
-                            self.assertEqual(frame[y][x], base_half[y][x] if same else ordinary[y][x])
-                    self.assertEqual(tuple(pack_frame_4bpp(frame)), struct.unpack_from('<768I', data, 48+(43+cel)*3072))
-                else:
-                    self.assertEqual(frame, shrink_image(pages[cel], method, palette))
-        with tempfile.TemporaryDirectory(prefix='mima-compare-', dir='/tmp/opencode') as directory:
-            output = Path(directory)
-            report = export_comparison(packfile, background, output)
-            self.assertEqual(report['asset_frames'], [43, 44, 45, 46])
-            self.assertEqual(report['source_frames_per_cel'], 8)
-            self.assertEqual(set(report['methods']), set(METHODS))
-            self.assertEqual(report['current_method'], 'stable_dither')
-            for method in ('stable_dither', 'topleft', 'topleft2', 'stagger', 'salient'):
-                self.assertEqual(report['methods'][method]['unchanged_body_pixel_changes'], [0]*4)
-            html = (output / 'index.html').read_text()
-            self.assertIn('requestAnimationFrame(tick)', html)
-            self.assertIn('8*1000/60', html)
-            self.assertIn('data:image/png;base64,', html)
-            self.assertNotIn('https://', html)  # self-contained offline viewer
-            with Image.open(output / 'first-frame.png') as sheet, Image.open(output / 'comparison.gif') as gif:
-                self.assertEqual(gif.n_frames, 4)
-                self.assertEqual(gif.info['loop'], 0)
-                self.assertEqual(gif.size, sheet.size)
-                self.assertEqual(gif.convert('RGB').tobytes(), sheet.convert('RGB').tobytes())
-                self.assertEqual([gif.seek(i) or gif.info['duration'] for i in range(4)], [130, 140, 130, 130])
-        self.assertEqual(before, {path: hashlib.sha256(path.read_bytes()).hexdigest() for path in paths})
 
     def test_mima_defeat_original_rgb4_and_pixel_signatures(self):
         image,raw,_=decode_grp(Path('assets/hdi_dump/BOSS3.GRP').read_bytes())

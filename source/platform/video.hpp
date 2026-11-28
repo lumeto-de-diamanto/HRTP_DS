@@ -10,6 +10,7 @@
 //   0x08000  BG0 Text4bpp tile data   (tileBase 2)   big text (later)
 //   0x0F000  BG0 tile map             (mapBase 30)
 //   0x10000  BG3 Bmp8 512x256         (mapBase 4)    resident background
+//            Sariel: Bmp16 256x256 circular camera cache, same128KiB range
 //   0x40000  BG2 Bmp16 256x256        (mapBase 16)   effects canvas
 //
 // Layer order (front to back): BG0 text, BG2 canvas, gameplay OAM, BG1
@@ -22,7 +23,7 @@
 // addresses its lower 32KiB. F/G/H/I are not claimed by these renderers.
 
 // Background layer IDs, created by video_init().
-extern int g_bg_id_background; // BG3, Bmp8
+extern int g_bg_id_background; // BG3, normally Bmp8; Sariel temporarily owns Bmp16
 extern int g_bg_id_tiles;      // BG1, Text4bpp
 extern int g_bg_id_canvas;     // BG2, Bmp16
 
@@ -70,12 +71,13 @@ void video_apply_death_shake(int down_pixels, bool konngara);
 // including the upper HUD. The sub screen and normal gameplay palettes are not faded.
 void video_bomb_prepare(bool active, int bomb_frame, unsigned gameplay_frame);
 bool video_bomb_effect_active();
+bool video_bomb_inverted(); // read-only prepared colour treatment for direct-colour BG3
 int video_bomb_shake();
 u16 video_bomb_indigo(u16 color);
 // Called after a renderer replaces BG3's normal palette, before the VBlank
 // commit. Keep current boss palette animation underneath the bomb treatment.
 void video_bomb_palette_changed();
-// Konngara owns OBJ entries112..255. No other gameplay/HUD OBJ palette changes.
+// Konngara/Sariel own OBJ entries112..255. Resident gameplay/HUD banks stay fixed.
 void video_bomb_obj_palette_changed();
 void video_bomb_commit(bool konngara = false);
 void video_bomb_reset();

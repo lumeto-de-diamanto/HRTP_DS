@@ -50,6 +50,7 @@
 #include "upper_hud.hpp"
 #include "konngara_intro_render.hpp"
 #include "konngara_combat_render.hpp"
+#include "sariel_render.hpp"
 #include "mima_combat_render.hpp"
 #include "kikuri_render.hpp"
 #include "yuugenmagan_combat_render.hpp"
@@ -91,6 +92,8 @@ static YuugenMaganPhase1 yuugenmagan;
 static YuugenMaganCombatView yuugenmagan_view;
 static ElisPhase1 elis;
 static ElisView elis_view;
+static SarielOpening sariel;
+static SarielView sariel_view;
 static bool jigoku_cleared;
 static const PlayerDeathFrame *player_death_frame;
 alignas(4) static u16 regular_bomb_canvas[256*256];
@@ -139,6 +142,64 @@ static void check_music()
     printf("Native audio error:\n%s\n", music_error());
     while (true)
         swiWaitForVBlank();
+}
+
+static void check_sariel(bool okay,const char *part)
+{
+    if(okay) return;
+    char audio_error[384];snprintf(audio_error,sizeof(audio_error),"%s",music_error()); // retain BEFORE cleanup can overwrite it
+    sariel_view.end();music_stop();video_stage_reveal();consoleDemoInit();
+    printf("Sariel %s error\n",part);
+    const auto &d=sariel_view.asset_diagnostics();
+    if(d.failure!=SarielAssetFailure::None) {
+        printf("Asset: %s\nStep: %s\nerrno: %d\n",d.path ? d.path : "unknown",sariel_asset_failure_name(d.failure),d.error_number);
+        printf("Size/read: %ld/%lu B\nCapacity/RAM: %lu/%lu B\n",d.file_bytes,
+            (unsigned long)d.read_bytes,(unsigned long)d.capacity,(unsigned long)d.allocation_bytes);
+        printf("Header: %02X %02X %02X %02X\nDeclared: %u B\nEOF/error: %u/%u\n",
+            unsigned(d.magic[0]),unsigned(d.magic[1]),unsigned(d.magic[2]),unsigned(d.magic[3]),d.declared_bytes,unsigned(d.stream_eof),unsigned(d.stream_error));
+        if(d.heap_available) {
+            printf("Heap BEFORE cleanup:\n%08lX..%08lX\nLimit: %08lX\n",
+                (unsigned long)d.heap_start,(unsigned long)d.heap_end,(unsigned long)d.heap_limit);
+            printf("Used/free: %lu/%lu B\nGrowable: %lu B\n",(unsigned long)d.heap_used,(unsigned long)d.heap_free,
+                (unsigned long)(d.heap_limit>d.heap_end ? d.heap_limit-d.heap_end : 0));
+        }
+    } else printf("%s\n",sariel_view.error());
+    if(audio_error[0]) printf("Audio: %s\n",audio_error);
+    while(true) swiWaitForVBlank();
+}
+
+static const char *sariel_checkpoint_label(const SarielOpeningState &s)
+{
+    if(s.phase==101) return "SECOND FORM DEFEAT CHECKPOINT";
+    if(s.phase==100) {
+        // Describe the ACTUAL next pattern, not the latest compiled milestone.
+        // A stale/incorrect continuation gate must not masquerade as progress.
+        switch(s.pattern) {
+        case 2: return "SECOND FORM RAIN CHECKPOINT";
+        case 3: return "DOUBLE SPRAY CHECKPOINT";
+        case 4: return s.form2_loops>0 ? "SECOND FORM LOOP CHECKPOINT" : "LEAF ATTACK CHECKPOINT";
+        case 5: return "SPARSE LEAF CHECKPOINT";
+        case 6: return "LEAF + SPRAY CHECKPOINT";
+        case 7: return "LEAF + RAIN CHECKPOINT";
+        case 8: return "LEAF + DOUBLE SPRAY CHECKPOINT";
+        default: return "SECOND FORM CHECKPOINT";
+        }
+    }
+    if(s.returned) return "FIRST ARENA RETURN CHECKPOINT";
+    return s.phase==3 || s.phase==5 || s.phase==7 ? "NEXT ATTACK NOT IMPLEMENTED" : "ARENA CHANGE NOT IMPLEMENTED";
+}
+static void sariel_checkpoint_text(const SarielOpeningState &s,int limit)
+{
+    text_layer_puts(2,3,"SARIEL IMPLEMENTATION LIMIT",TEXT_PAL_WHITE);
+    text_layer_puts(2,5,sariel_checkpoint_label(s),TEXT_PAL_WHITE);
+    char line[48];
+    snprintf(line,sizeof(line),"PHASE %d PATTERN %d",s.phase,s.pattern);
+    text_layer_puts(2,7,line,TEXT_PAL_WHITE);
+    if(limit<0) snprintf(line,sizeof(line),"LIMIT NONE HP %d FRAME %d",s.health.hp,s.frame);
+    else snprintf(line,sizeof(line),"LIMIT %d HP %d FRAME %d",limit,s.health.hp,s.frame);
+    text_layer_puts(2,8,line,TEXT_PAL_WHITE);
+    snprintf(line,sizeof(line),"LOOPS %d",s.form2_loops);
+    text_layer_puts(2,9,line,TEXT_PAL_WHITE);
 }
 
 static void check_mima(bool okay,const char *part)
@@ -209,6 +270,9 @@ static void render_hud()
         const auto &s=elis.state();const auto &active=s.bat_form ? s.bat : s.entity;
         upper_hud_boss(s.health.hp,s.hp_displayed,6,10);
         radar_boss=hud_radar_boss(active,!s.checkpoint && active.orb_active);
+    } else if(stage_has_sariel(current_scene,current_stage)) {
+        const auto &s=sariel.state();upper_hud_boss(s.health.hp,s.hp_displayed,s.phase>=100 ? 10 : 2,s.phase>=100 ? 3 : 8);
+        radar_boss=hud_radar_boss(s.entity,!s.checkpoint);
     } else upper_hud_boss_hide();
     hud_render(lives, global_stage_num());
     if(stage_has_yuugenmagan(current_scene,current_stage) && !yuugenmagan.state().checkpoint)
@@ -224,10 +288,11 @@ static void render_frame()
     const bool kikuri_boss=stage_has_kikuri(current_scene,current_stage);
     const bool yuugenmagan_boss=stage_has_yuugenmagan(current_scene,current_stage);
     const bool elis_boss=stage_has_elis(current_scene,current_stage);
+    const bool sariel_boss=stage_has_sariel(current_scene,current_stage);
     video_bomb_prepare(!player_death_frame && player_bomb().active(),player_bomb().frame(),frame);
     if(!final_boss && (player_bomb().active() || video_bomb_effect_active()) && !g_canvas_target)
         regular_bomb_canvas_owned=canvas_buffer_begin(regular_bomb_canvas);
-    if(!final_boss && !mima_boss && !kikuri_boss && !yuugenmagan_boss && !elis_boss && !player_death_frame && !g_canvas_target) video_apply_camera();
+    if(!final_boss && !mima_boss && !kikuri_boss && !yuugenmagan_boss && !elis_boss && !sariel_boss && !player_death_frame && !g_canvas_target) video_apply_camera();
     if(kikuri_boss) kikuri_view.prepare_combat(kikuri.state());
     stage_render_frame();
     // Erase only previous effects; the background scrolls in hardware and
@@ -240,6 +305,7 @@ static void render_frame()
     if(kikuri_boss) kikuri_view.draw_combat(kikuri.state());
     if(yuugenmagan_boss) check_yuugenmagan(yuugenmagan_view.compose(yuugenmagan.state(),&yuugenmagan.missiles()),"frame");
     if(elis_boss) check_elis(elis_view.compose(elis.state(),elis.missiles()),"frame");
+    if(sariel_boss) check_sariel(sariel_view.compose(sariel.state()),"frame");
     if(!player_death_frame) player_render_frame();
     shots_render_frame();
     orb_render_frame();
@@ -259,7 +325,7 @@ static void render_frame()
     canvas_playfield_clip(false);
     if(!player_death_frame) render_hud(); // source updates lost-life resources after recovery
     // Buffered boss presenters own early-VBlank palette, camera and shake commits.
-    if(!mima_boss && !kikuri_boss && !yuugenmagan_boss && !elis_boss) {
+    if(!mima_boss && !kikuri_boss && !yuugenmagan_boss && !elis_boss && !sariel_boss) {
         if(player_death_frame) video_apply_death_shake(player_death_frame->shake_y,final_boss);
         else {
             bgSetScroll(g_bg_id_canvas,0,0);
@@ -284,6 +350,9 @@ static void render_frame()
     } else if(elis_boss) {
         canvas_buffer_prepare();
         do { swiWaitForVBlank(); } while(!elis_view.present(player_death_frame ? player_death_frame->shake_y : -1));
+    } else if(sariel_boss) {
+        canvas_buffer_prepare();
+        do {swiWaitForVBlank();} while(!sariel_view.present(player_death_frame ? player_death_frame->shake_y : -1));
     } else if(g_canvas_target) {
         canvas_buffer_prepare();
         do { swiWaitForVBlank(); } while(REG_VCOUNT<192 || REG_VCOUNT>=200);
@@ -333,8 +402,9 @@ static void stage_load(int scene, int stage, bool preserve_sfx = false, bool pre
     const bool kikuri_boss=stage_has_kikuri(scene,stage);
     const bool yuugenmagan_boss=stage_has_yuugenmagan(scene,stage);
     const bool elis_boss=stage_has_elis(scene,stage);
+    const bool sariel_boss=stage_has_sariel(scene,stage);
     const bool previous_boss = stage_has_boss(current_scene, current_stage);
-    if(yuugenmagan_boss || elis_boss || stage_has_yuugenmagan(current_scene,current_stage) || stage_has_elis(current_scene,current_stage)) {
+    if(yuugenmagan_boss || elis_boss || sariel_boss || stage_has_yuugenmagan(current_scene,current_stage) || stage_has_elis(current_scene,current_stage) || stage_has_sariel(current_scene,current_stage)) {
         video_bomb_reset();video_stage_fade_out(); // protect shared cache/canvas cleanup on retries/navigation too
     }
     const bool regular_handoff=preserve_score && !boss && !previous_boss &&
@@ -358,6 +428,7 @@ static void stage_load(int scene, int stage, bool preserve_sfx = false, bool pre
     kikuri_view.end();
     yuugenmagan_view.end();
     elis_view.end();
+    sariel_view.end();
     video_bomb_reset();
     jigoku_cleared=false;
     upper_hud_invalidate();
@@ -368,7 +439,7 @@ static void stage_load(int scene, int stage, bool preserve_sfx = false, bool pre
     // scene before its entrance rather than letting it bleed into missing BGM.
     // A same-stage Kikuri/YuugenMagan retry must restart the music clock too;
     // music_play_track() intentionally reuses an already-playing native song.
-    if (scene != current_scene || boss != previous_boss || kikuri_boss || yuugenmagan_boss || elis_boss)
+    if (scene != current_scene || boss != previous_boss || kikuri_boss || yuugenmagan_boss || elis_boss || sariel_boss)
         music_stop();
     boss_render_hide();
     stage_entrance_prepare();
@@ -394,6 +465,7 @@ static void stage_load(int scene, int stage, bool preserve_sfx = false, bool pre
             check_elis(elis_view.prepare_entrance(),"background");background_set_boss_scroll();
         } else load_background(scene);
     }
+    if(sariel_boss) background_set_boss_scroll(); // RGB torus uses the same1:1 camera during pause/miss restores
     palette_apply_round();
 
     if (boss) {
@@ -416,6 +488,7 @@ static void stage_load(int scene, int stage, bool preserve_sfx = false, bool pre
     if(kikuri_boss) kikuri.reset(true,true,true);
     if(yuugenmagan_boss) yuugenmagan.reset(true,true,true,true,true);
     if(elis_boss) elis.reset(true,true);
+    if(sariel_boss) sariel.reset(true,true,true,true,true,true,true,true,true,true,true,true,true,true,true,true);
     if (stage_has_singyoku(scene,stage)) {
         singyoku_init();
         // Preserve the approved boss palette/frame cache beneath its title.
@@ -451,7 +524,7 @@ static void stage_load(int scene, int stage, bool preserve_sfx = false, bool pre
     if(regular_handoff && (REG_VCOUNT<192 || REG_VCOUNT>=200))
         do { swiWaitForVBlank(); } while(REG_VCOUNT<192 || REG_VCOUNT>=200);
     video_apply_camera();
-    stage_entrance_animate(global_stage_num(), current_stage == 0 || boss, kikuri_boss);
+    if(!sariel_boss) stage_entrance_animate(global_stage_num(), current_stage == 0 || boss, kikuri_boss);
     wait_for_shot = !boss;
     if(yuugenmagan_boss) {
         check_yuugenmagan(yuugenmagan_view.begin(),"combat");
@@ -482,6 +555,12 @@ static void stage_load(int scene, int stage, bool preserve_sfx = false, bool pre
         check_elis(music_play_track(NATIVE_KAMI2),"music");
         check_elis(elis_entrance_play(elis_view),"entrance");
         render_frame();check_music();return; // KAMI2 continues from the approved entrance
+    }
+    if(sariel_boss) {
+        check_sariel(sariel_view.begin(),"artwork");
+        check_sariel(music_play_track(NATIVE_TENSI),"music");
+        check_sariel(sariel_entrance_play(sariel_view),"entrance");
+        render_frame();check_music();return; // no ordinary stage banner/serve
     }
     if(regular_handoff && (REG_VCOUNT<192 || REG_VCOUNT>=200))
         do { swiWaitForVBlank(); } while(REG_VCOUNT<192 || REG_VCOUNT>=200);
@@ -537,6 +616,7 @@ static void player_death_animate(bool fatal)
 static void gameplay_tick(uint16_t keys_held,uint16_t keys_down)
 {
     if(jigoku_cleared) return;
+    if(stage_has_sariel(current_scene,current_stage) && sariel.state().checkpoint) {swiWaitForVBlank();return;}
     bool serving=wait_for_shot;
     if(serving && (keys_held&KEY_B)) { wait_for_shot=false;serving=false; }
     const bool boss=stage_has_boss(current_scene,current_stage);
@@ -545,6 +625,7 @@ static void gameplay_tick(uint16_t keys_held,uint16_t keys_down)
     const bool kikuri_boss=stage_has_kikuri(current_scene,current_stage);
     const bool yuugenmagan_boss=stage_has_yuugenmagan(current_scene,current_stage);
     const bool elis_boss=stage_has_elis(current_scene,current_stage);
+    const bool sariel_boss=stage_has_sariel(current_scene,current_stage);
     const bool entrance=stage_has_singyoku(current_scene,current_stage) && singyoku_state().phase==SG_ENTRANCE;
     const int speed_lives=lives,speed_bombs=rem_bombs;
     if(entrance) singyoku_update();
@@ -672,6 +753,47 @@ static void gameplay_tick(uint16_t keys_held,uint16_t keys_down)
                 stage_load(5,0,false,true);return;
             }
             elis.update_lasers();
+        } else if(sariel_boss) {
+            sariel.update(bomb_damage);
+            if(sariel.state().checkpoint) {
+                player_is_hit=false;player_bomb_cancel();video_bomb_reset();
+                if(sariel.state().phase==99) {
+                    // Source phase99 is a blocking FORM CHANGE, not victory.
+                    // Pending delay clouds survive; no global collision/timer
+                    // or projectile pass runs during the page animation.
+                    shots_initialize();Pellets.reset_nonclouds();sariel.clear_form1_projectiles();
+                    player_initialize();orb_initialize();initialize_irand(pellet_speed_frame);
+                    if(stage_score>hiscore) hiscore=stage_score;
+                    render_hud();hud_radar_render();
+                    check_sariel(sariel_view.form_change(sariel.state()),"form change");
+                    check_sariel(sariel.form2_checkpoint(),"second-form handoff");
+                    sariel.start_form2(true,true,true,true,true,true,true,true,true);
+                    check_sariel(sariel_view.enable_form2(),"second-form artwork");
+                    score_extend_update(); // ordinary lethal-hit points qualify AFTER the frozen transition
+                    render_frame();
+                    return; // next tick resumes the lead-in; no victory, bonus or route clear
+                }
+                if(sariel.state().phase==101) {
+                    // Final hit already includes its50000 clear bonus. Victory
+                    // wins a simultaneous miss; no projectile/timer pass follows.
+                    Pellets.init();shots_initialize();Items.init();
+                    if(stage_score>hiscore) hiscore=stage_score;
+                    render_hud();hud_radar_render();
+                    check_sariel(sariel_view.defeat(sariel.state()),"defeat");
+                    score_extend_update(); // Konngara policy: after the frozen movie
+                    for(int f=0;f<120;++f) swiWaitForVBlank();
+                    text_layer_clear();
+                    text_layer_puts(7,4,"MAKAI CLEARED",TEXT_PAL_WHITE);
+                    text_layer_puts(3,6,"ENDING NOT IMPLEMENTED",TEXT_PAL_WHITE);
+                    text_layer_puts(4,9,"A/B/START: NEW GAME",TEXT_PAL_WHITE);
+                    jigoku_cleared=true; // shared terminal route-clear gate
+                    return;
+                }
+                render_frame();
+                sariel_checkpoint_text(sariel.state(),sariel.form2_review_limit());
+                return; // no defeat, bonus, route clear or invented next attack
+            }
+            sariel.update_lasers();
         } else if(stage_has_singyoku(current_scene,current_stage)) {
             singyoku_update(bomb_damage);
             if(singyoku_state().phase==SG_DEFEATED) {
@@ -697,7 +819,7 @@ static void gameplay_tick(uint16_t keys_held,uint16_t keys_down)
         Items.update();
         // Only active gameplay advances the shared timer cadence.
         if(timer_update(++frame)==TIMER_EVENT_HARRYUP) harryup_animate();
-        if(Pellets.update(final_boss || kikuri_boss || elis_boss)) player_is_hit=true;
+        if(Pellets.update(final_boss || kikuri_boss || elis_boss || sariel_boss)) player_is_hit=true;
     }
     if(!entrance && !player_is_hit && orb_hits_player(player_get_state().x_position,
         player_get_state().y_position,OR_NONE,player_is_invincible(),player_is_invincible_to_orb())) player_is_hit=true;
@@ -728,7 +850,7 @@ static void gameplay_tick(uint16_t keys_held,uint16_t keys_down)
             pellet_speed=pellet_speed>0 ? 0 : pellet_speed-2;
             if(pellet_speed<-15) pellet_speed=-15;
             stage_reset(); // reset obstacle/portal clocks, not cards, HP or orb
-            if(!final_boss && !mima_boss && !kikuri_boss && !yuugenmagan_boss && !elis_boss) swiWaitForVBlank(); // buffered bosses already held it
+            if(!final_boss && !mima_boss && !kikuri_boss && !yuugenmagan_boss && !elis_boss && !sariel_boss) swiWaitForVBlank(); // buffered bosses already held it
         }
     }
     if(!boss && stage_is_cleared()) {
