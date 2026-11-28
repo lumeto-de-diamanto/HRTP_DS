@@ -5,6 +5,9 @@
 
 bool file_load(const char *path, void **buffer, size_t *size)
 {
+    // Publish ownership only after every I/O operation, including close, succeeds.
+    *buffer = NULL;
+    *size = 0;
     // Open the file in read binary mode
     FILE *f = fopen(path, "rb");
     if (f == NULL)
@@ -18,24 +21,31 @@ bool file_load(const char *path, void **buffer, size_t *size)
     if (ret != 0)
     {
         perror("fseek");
+        fclose(f);
         return false;
     }
 
     // Check position of the cursor (we're at the end, so this is the size)
-    *size = ftell(f);
-    if (*size == 0)
+    long length = ftell(f);
+    if (length <= 0)
     {
-        printf("Size is 0!");
+        if (length < 0) perror("ftell");
+        else printf("Size is 0!");
         fclose(f);
         return false;
     }
 
     // Move cursor to the start of the file again
-    rewind(f);
+    if (fseek(f, 0, SEEK_SET) != 0)
+    {
+        perror("fseek");
+        fclose(f);
+        return false;
+    }
 
     // Allocate buffer to hold data
-    *buffer = malloc(*size);
-    if (*buffer == NULL)
+    void *candidate = malloc((size_t)length);
+    if (candidate == NULL)
     {
         printf("Not enought memory to load %s!", path);
         fclose(f);
@@ -43,11 +53,11 @@ bool file_load(const char *path, void **buffer, size_t *size)
     }
 
     // Read all data into the buffer
-    if (fread(*buffer, *size, 1, f) != 1)
+    if (fread(candidate, 1, (size_t)length, f) != (size_t)length || ferror(f))
     {
         perror("fread");
         fclose(f);
-        free(*buffer);
+        free(candidate);
         return false;
     }
 
@@ -56,9 +66,11 @@ bool file_load(const char *path, void **buffer, size_t *size)
     if (ret != 0)
     {
         perror("fclose");
-        free(*buffer);
+        free(candidate);
         return false;
     }
 
+    *buffer = candidate;
+    *size = (size_t)length;
     return true;
 }

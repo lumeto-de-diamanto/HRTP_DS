@@ -282,6 +282,7 @@ def host_tests(args):
                                   *eng('main/boss/konngara', 'main/bullet/shootout_laser')])
 
     if selected('graphics'):
+        run('file_load', ['tests/test_file_load.cpp'])
         viewport = ['tests/test_viewport.cpp', 'tests/heap_probe.cpp',
                     'tests/test_stage_entrance.cpp', 'tests/test_konngara_review.cpp',
                     'tests/test_mima_review.cpp','tests/test_mima_phase1_review.cpp',
