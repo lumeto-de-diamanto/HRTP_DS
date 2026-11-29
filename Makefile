@@ -70,7 +70,7 @@ check-release: all
 	$(MAKE) native-audio
 	python3 -B tests/run.py release
 
-native-audio:
+native-audio: assets
 	$(MAKE) -f native_audio/Makefile --no-print-directory
 
 native-soundtrack: assets

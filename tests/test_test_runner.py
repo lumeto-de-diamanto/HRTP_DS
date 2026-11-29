@@ -94,6 +94,32 @@ class HostObjectCacheTests(unittest.TestCase):
 
 
 class PythonAuditTests(unittest.TestCase):
+    def test_standalone_native_audio_waits_for_asset_extraction(self):
+        project = Path(__file__).resolve().parents[1]
+        for jobs in (1, 8):
+            with self.subTest(jobs=jobs), tempfile.TemporaryDirectory(
+                    prefix='native-audio-order-', dir='/tmp/opencode') as directory:
+                root = Path(directory)
+                (root / 'Makefile').write_text((project / 'Makefile').read_text())
+                (root / 'assets').mkdir()
+                (root / 'native_audio').mkdir()
+                # Test the real root dependency graph without compiling audio or
+                # borrowing any extracted data from the working tree.
+                (root / 'assets/Makefile').write_text(
+                    '.PHONY: assets\nassets:\n'
+                    '\tmkdir -p assets/hdi_dump\n'
+                    '\ttouch assets/hdi_dump/KAMI2.MDT\n')
+                (root / 'native_audio/Makefile').write_text(
+                    '.PHONY: all\nall:\n'
+                    '\ttest -f assets/hdi_dump/KAMI2.MDT\n'
+                    '\ttouch hrtp_native_audio.nds\n')
+                environment = dict(os.environ)
+                environment.pop('MAKEFLAGS', None)
+                result = subprocess.run(['make', f'-j{jobs}', 'native-audio'], cwd=root,
+                                        env=environment, capture_output=True, text=True, timeout=10)
+                self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+                self.assertTrue((root / 'hrtp_native_audio.nds').is_file())
+
     def test_review_helpers_are_outside_production_source_tree(self):
         root = Path(__file__).resolve().parents[1]
         self.assertFalse(list((root / 'source').rglob('*review*.cpp')))

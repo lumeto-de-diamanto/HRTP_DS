@@ -229,7 +229,7 @@ def host_tests(args):
                       'test_viewport_assets', 'test_konngara_assets', 'test_konngara_art_assets', 'test_sariel_assets', 'test_sariel_form_change',
                       'test_kikuri_assets', 'test_yuugenmagan_assets', 'test_elis_assets']
         if selected('audio'):
-            names += ['test_native_build_cache', 'test_native_audio', 'test_native_sfx', 'test_opna_rhythm',
+            names += ['test_vendored_dependencies', 'test_native_build_cache', 'test_native_audio', 'test_native_sfx', 'test_opna_rhythm',
                       'test_recording_comparison']
         if names:
             python_tests(names)
@@ -376,7 +376,7 @@ def main():
         if args.mode == 'release':
             # Disposable clean-build/recovery is a release audit, not something
             # to rebuild from scratch on every C++ edit/test cycle.
-            python_tests(['test_asset_build', 'test_rom_packaging'])
+            python_tests(['test_vendored_dependencies', 'test_asset_build', 'test_rom_packaging'])
             importlib.import_module('check_audio_release').check_release()
         else:
             host_tests(args)
