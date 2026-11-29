@@ -34,6 +34,3 @@ public:
     void cover_eyes(const YuugenMaganOpeningFrame &state) const;
     void end();
 };
-
-// Frozen visual inspection only: no attacks, collisions, score, RNG, or AI.
-bool yuugenmagan_art_review(int lives,int bombs,unsigned timer);

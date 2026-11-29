@@ -18,15 +18,21 @@ const BossEntity hitbox = {288, 120, 112, 72, 8, 8, 88, 64, true};
 
 const BossEntity &konngara_hitbox() { return hitbox; }
 
+#ifdef HRTP_HOST_TEST
 void KonngaraCombat::reset(int start_set)
+#else
+void KonngaraCombat::reset()
+#endif
 {
     *this = KonngaraCombat{};
     first_.reset(); state_ = first_.state();
+#ifdef HRTP_HOST_TEST
     if (start_set > 0) {
         const int set = start_set < 3 ? start_set : 3;
         state_.health.hp = state_.hp_displayed = 18 - set * 3;
         next(set * 2); // practice only; continuous play retains HP
     }
+#endif
 }
 
 void KonngaraCombat::next(int phase)

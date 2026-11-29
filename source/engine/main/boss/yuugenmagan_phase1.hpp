@@ -51,18 +51,18 @@ struct YuugenMaganPhase1State {
 };
 
 // b10m.cpp phases0..13. Called after player controls and BEFORE orb movement.
-// Default reset retains the approved first-block oracle; reset(true) continues
-// through the70-frame eye shift and missiles to a phase4 checkpoint. The second
-// flag continues through the reverse shift/spray to phase6, never a defeat.
-// The third continues through shifted missiles/northern lasers to phase10.
-// The fourth assembles/shrinks/raises the pentagram to a phase13 checkpoint.
-// The fifth enables the looping final attack; HP0 is still a non-victory limit.
+// Production runs all blocks and the looping final attack to HP0. Optional
+// isolated phase boundaries exist only for host oracles; defeat is caller-owned.
 class YuugenMaganPhase1 {
     YuugenMaganPhase1State state_{};
     YuugenMaganOpening opening_;
     int locks_[YUUGENMAGAN_EYES]{};
     int hit_clock_=0;
+#ifdef HRTP_HOST_TEST
     bool phase3_=false,phase5_=false,phase9_=false,phase12_=false,phase13_=false;
+#else
+    static constexpr bool phase3_=true,phase5_=true,phase9_=true,phase12_=true,phase13_=true;
+#endif
     unsigned gameplay_frame_=0;
     MissilePool missiles_;
     YuugenMaganPose native_pose_{};
@@ -89,7 +89,10 @@ class YuugenMaganPhase1 {
     void pentagram_aim();
     void pentagram_back(int attack_phase);
 public:
+    void reset_full();
+#ifdef HRTP_HOST_TEST
     void reset(bool phase3=false,bool phase5=false,bool phase9=false,bool phase12=false,bool phase13=false);
+#endif
     void update(bool bomb_damage=false);
     void clear_defeat_projectiles(); // phase11 retains missiles; phase13 clears them
     const YuugenMaganPhase1State &state() const { return state_; }

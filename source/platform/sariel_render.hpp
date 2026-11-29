@@ -140,7 +140,9 @@ public:
     bool compose(const SarielOpeningState &state);
     bool present(int death_shake=-1);
     bool form_change(const SarielOpeningState &state);
-    bool begin_form2(); // dev entry: no intro, shake, dissolve, damage or victory
+#ifdef HRTP_HOST_TEST
+    bool begin_form2(); // isolated host setup, not a gameplay entry point
+#endif
     bool enable_form2();
     bool defeat(const SarielOpeningState &state);
     const SarielRenderWork &work() const {return work_;}

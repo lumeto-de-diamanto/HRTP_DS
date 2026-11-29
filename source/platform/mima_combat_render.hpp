@@ -24,11 +24,3 @@ public:
 
 // Approved101-frame spread-in. Presentation only; reset combat/RNG afterward.
 bool mima_entrance_play(MimaCombatView &view);
-
-// Blocking presentation only: reuses the approved miss/game-over animation,
-// freezing boss/projectiles/orb/timer. Caller applies life/recovery resources.
-bool mima_death_animate(MimaCombatView &view,const MimaPhase1 &boss,bool fatal);
-
-// Both combat blocks. SELECT exits; START opens the normal pause menu.
-// Score/resources are practice-local and restored before reloading the caller.
-bool mima_phase1_review();

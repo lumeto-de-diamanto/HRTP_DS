@@ -16,10 +16,17 @@ int for_rank(int easy,int normal,int hard,int lunatic) {
 }
 }
 
+#ifdef HRTP_HOST_TEST
+void KikuriPhase1::reset_full() { reset(true,true,true); }
 void KikuriPhase1::reset(bool phase4,bool phase5,bool phase6)
+#else
+void KikuriPhase1::reset_full()
+#endif
 {
     *this=KikuriPhase1{};state_.health.reset(14);
+#ifdef HRTP_HOST_TEST
     phase4_=phase4 || phase5 || phase6;phase5_=phase5 || phase6;phase6_=phase6;
+#endif
 }
 void KikuriPhase1::spiral()
 {

@@ -30,14 +30,18 @@ struct KikuriPhase1State {
 
 // b15j.cpp phases2..6. Caller updates before moving the orb. Preserve the
 // original above-disc orb hitbox bug by explicit user choice; shots do not hit
-// this static bitmap boss. Default mode retains the approved phase4 checkpoint;
-// optional phase4/5 combat stops at the next phase; phase6 stops at zero HP.
+// this static bitmap boss. Production runs through phase6 to zero HP;
+// optional isolated phase boundaries exist only for host oracles.
 // Defeat and progression remain outside this controller.
 class KikuriPhase1 {
     KikuriPhase1State state_{};
     unsigned char angle_=0,drift_=0;
     int interval_=1,distance_=90,hit_clock_=0,laser_range_=0;
+#ifdef HRTP_HOST_TEST
     bool phase4_=false,phase5_=false,phase6_=false;
+#else
+    static constexpr bool phase4_=true,phase5_=true,phase6_=true;
+#endif
     void update_logic(bool bomb_damage);
     void spiral();
     void rings();
@@ -49,7 +53,10 @@ class KikuriPhase1 {
     void phase6();
     void hit(bool bomb_damage);
 public:
+    void reset_full();
+#ifdef HRTP_HOST_TEST
     void reset(bool phase4=false,bool phase5=false,bool phase6=false);
+#endif
     void update(bool bomb_damage=false);
     void update_lasers(); // global pass, after boss/before orb; frozen at checkpoint
     void clear_defeat_projectiles(); // guarded zero-HP laser clear; caller clears moving pellets

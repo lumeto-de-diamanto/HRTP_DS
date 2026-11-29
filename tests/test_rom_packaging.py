@@ -1,8 +1,10 @@
 #!/usr/bin/env python3
 """DS-only header/integrity checks and exact generated NitroFS/font payloads."""
 from pathlib import Path
+import os
 import re
 import struct
+import subprocess
 import sys
 import unittest
 
@@ -30,15 +32,45 @@ class RomPackagingTests(unittest.TestCase):
         position, _, _, size = struct.unpack_from('<4I', cls.rom, 0x20)
         cls.arm9 = cls.rom[position:position + size]
 
-    def test_sariel_checkpoint_diagnostics_are_in_arm9(self):
+    def test_obsolete_review_ui_is_not_in_arm9(self):
         for text in (b'LEAF + SPRAY CHECKPOINT\0', b'LEAF + RAIN CHECKPOINT\0',
                      b'LEAF + DOUBLE SPRAY CHECKPOINT\0',
                      b'SECOND FORM LOOP CHECKPOINT\0', b'LOOPS %d\0',
                      b'SECOND FORM DEFEAT CHECKPOINT\0', b'PHASE %d PATTERN %d\0',
-                     b'LIMIT %d HP %d FRAME %d\0'):
-            self.assertIn(text,self.arm9)
-        self.assertIn(b'LIMIT NONE HP %d FRAME %d\0',self.arm9)
+                     b'LIMIT %d HP %d FRAME %d\0', b'LIMIT NONE HP %d FRAME %d\0',
+                     b'SARIEL IMPLEMENTATION LIMIT\0', b'PROGRESSION NOT IMPLEMENTED\0',
+                     b'MIMA ART REVIEW\0', b'YUUGENMAGAN ART REVIEW\0',
+                     b'PRACTICE OVER\0', b'DEFEAT REVIEW COMPLETE\0'):
+            self.assertNotIn(text,self.arm9)
         self.assertIn(b'MAKAI CLEARED\0',self.arm9)
+        self.assertIn(b'Sariel %s error\n',self.arm9)
+        self.assertIn(b'Native audio error:',self.arm9)
+
+    def test_review_and_isolated_setup_symbols_are_not_in_arm9(self):
+        toolchain = Path(os.environ.get('WONDERFUL_TOOLCHAIN', '/opt/wonderful'))
+        tools = Path(os.environ.get('ARM_NONE_EABI_PATH',
+                                   toolchain / 'toolchain/gcc-arm-none-eabi/bin'))
+        result = subprocess.run([str(tools / 'arm-none-eabi-nm'), '-C', '--defined-only',
+                                 'build/arm9.elf'], text=True, capture_output=True, timeout=30)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        symbols = result.stdout
+        for name in ('konngara_art_preview(', 'KonngaraArtwork::', 'konngara_art_asset_valid(',
+                     'konngara_intro_preview(', 'konngara_combat_review(',
+                     'mima_art_review(', 'mima_phase1_review(', 'mima_death_animate(',
+                     'yuugenmagan_art_review(', 'yuugenmagan_phase1_review(',
+                     'yuugenmagan_death_animate(', 'sariel_checkpoint_text(',
+                     'sariel_checkpoint_label(', 'SarielView::begin_form2(',
+                     'SarielOpening::form2_checkpoint(', 'SarielOpening::form2_review_limit(',
+                     'SarielOpening::reset(bool', 'SarielOpening::start_form2(bool',
+                     'MimaPhase1::reset(bool', 'KikuriPhase1::reset(bool',
+                     'ElisPhase1::reset(bool', 'YuugenMaganPhase1::reset(bool',
+                     'KonngaraCombat::reset(int', 'irand_state(', 'irand_restore('):
+            self.assertNotIn(name, symbols)
+        for name in ('SarielOpening::reset_full()', 'SarielOpening::start_form2()',
+                     'MimaPhase1::reset_full()', 'KikuriPhase1::reset_full()',
+                     'ElisPhase1::reset_full()', 'YuugenMaganPhase1::reset_full()',
+                     'KonngaraCombat::reset()', 'mima_entrance_play('):
+            self.assertIn(name, symbols)
 
     def test_ds_only_header_and_checksums(self):
         self.assertEqual(self.rom[0x12], 0, 'ROM must identify as DS-only, not DS+DSi')
@@ -73,7 +105,7 @@ class RomPackagingTests(unittest.TestCase):
         self.assertTrue(expected)
         self.assertEqual(nitro_files(self.rom), expected)
 
-    def test_mima_review_assets_are_packaged(self):
+    def test_mima_combat_assets_are_packaged(self):
         files = nitro_files(self.rom)
         self.assertEqual(len(files['boss3.bin']), 320 * 192)
         art = files['mima_art.bin']

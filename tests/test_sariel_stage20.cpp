@@ -18,14 +18,14 @@ static void sariel_form2_hud_check(int displayed)
         }
     }
 }
-static void sariel_checkpoint_text_check(int row,const char *text,int column=2)
+static void sariel_terminal_text_check(int row,const char *text,int column=2)
 {
     for(int x=0;text[x];++x) for(int half=0;half<2;++half) {
         const unsigned tile=1+(unsigned(text[x])-32)*2+half;
         assert(BG_MAP_RAM(30)[(row*2+half)*32+x+column]==(tile|TILE_PALETTE(TEXT_PAL_WHITE)));
     }
 }
-static void sariel_checkpoint_diagnostics_oracle()
+static void sariel_isolated_boundaries_oracle()
 {
     const auto random=irand_state();const auto heaps=test_heap_attempts,objects=test_obj_attempts;
     const std::vector<u16> background(BG_BMP_RAM(4),BG_BMP_RAM(4)+65536);
@@ -39,39 +39,15 @@ static void sariel_checkpoint_diagnostics_oracle()
     boss.start_form2(true,false,false,false,false,false,true);assert(boss.form2_review_limit()==8);
     boss.start_form2(true,false,false,false,false,false,false,true);assert(boss.form2_review_limit()==4 && !boss.state().form2_loops);
     boss.start_form2(true,false,false,false,false,false,false,false,true);assert(boss.form2_review_limit()==-1 && !boss.state().form2_loops);
-    SarielOpeningState s;s.phase=100;s.checkpoint=true;s.health.reset(9);
-    const char *labels[]={"SECOND FORM RAIN CHECKPOINT","DOUBLE SPRAY CHECKPOINT","LEAF ATTACK CHECKPOINT",
-        "SPARSE LEAF CHECKPOINT","LEAF + SPRAY CHECKPOINT","LEAF + RAIN CHECKPOINT","LEAF + DOUBLE SPRAY CHECKPOINT"};
-    for(int pattern=2;pattern<=8;++pattern) {
-        s.pattern=pattern;text_layer_clear();const auto frozen=s;
-        // Always pass newest cap8: caption MUST still describe the actual stop.
-        sariel_checkpoint_text(s,8);assert(!std::memcmp(&frozen,&s,sizeof(s)));
-        assert(!std::strcmp(sariel_checkpoint_label(s),labels[pattern-2]));
-        sariel_checkpoint_text_check(5,labels[pattern-2]);
-        char line[48];snprintf(line,sizeof(line),"PHASE 100 PATTERN %d",pattern);
-        sariel_checkpoint_text_check(7,line);sariel_checkpoint_text_check(8,"LIMIT 8 HP 9 FRAME 0");
-        sariel_checkpoint_text_check(9,"LOOPS 0");
-    }
-    s.pattern=4;s.form2_loops=1;text_layer_clear();sariel_checkpoint_text(s,4);
-    sariel_checkpoint_text_check(5,"SECOND FORM LOOP CHECKPOINT");
-    sariel_checkpoint_text_check(7,"PHASE 100 PATTERN 4");sariel_checkpoint_text_check(8,"LIMIT 4 HP 9 FRAME 0");
-    sariel_checkpoint_text_check(9,"LOOPS 1");
-    s.phase=101;s.health.hp=0;text_layer_clear();sariel_checkpoint_text(s,4);
-    sariel_checkpoint_text_check(5,"SECOND FORM DEFEAT CHECKPOINT");
-    sariel_checkpoint_text_check(7,"PHASE 101 PATTERN 4");sariel_checkpoint_text_check(8,"LIMIT 4 HP 0 FRAME 0");
-    sariel_checkpoint_text_check(9,"LOOPS 1");
-    s.form2_loops=3;text_layer_clear();sariel_checkpoint_text(s,-1);
-    sariel_checkpoint_text_check(5,"SECOND FORM DEFEAT CHECKPOINT");
-    sariel_checkpoint_text_check(8,"LIMIT NONE HP 0 FRAME 0");sariel_checkpoint_text_check(9,"LOOPS 3");
     const auto after=irand_state();assert(!std::memcmp(&random,&after,sizeof(after)));
     assert(test_heap_attempts==heaps && test_obj_attempts==objects && std::equal(background.begin(),background.end(),BG_BMP_RAM(4)));
-    text_layer_clear();std::puts("Sariel checkpoint diagnostics: actual pattern2..8 + loop-return4 labels independent of cap, phase/pattern/limit/HP/frame/LOOPS glyphs+0HP defeat distinction, no simulation/RNG/background/heap/OBJ work passed");
+    std::puts("Sariel host-only boundaries: isolated pattern caps and full-loop selection, no RNG/background/heap/OBJ work passed");
 }
 void test_sariel_stage20()
 {
     test_vblank_hook=nullptr;test_keys_down=test_keys_held=0;
     stage_load(5,3);
-    sariel_checkpoint_diagnostics_oracle();
+    sariel_isolated_boundaries_oracle();
     const auto heap_before=test_heap_bytes,blocks_before=test_heap_count,limit_before=test_heap_limit;
     // ARM9 linker heap is about3.06MB. Host music is stubbed, so explicitly
     // reserve the real SFX bank, largest scene song and64KiB runtime headroom.
@@ -375,9 +351,9 @@ void test_sariel_stage20()
         assert(s.phase==101 && s.checkpoint && !s.health.hp && s.form2_loops==3 && s.pattern==4 && !s.frame && stage_score==expected_score && frame==f && stage_timer==t && jigoku_cleared);
         assert(lives==6 && score_extends.next_score()==expected_score+SCORE_PER_EXTEND);
     }
-    sariel_checkpoint_text_check(4,"MAKAI CLEARED",7);
-    sariel_checkpoint_text_check(6,"ENDING NOT IMPLEMENTED",3);
-    sariel_checkpoint_text_check(9,"A/B/START: NEW GAME",4);
+    sariel_terminal_text_check(4,"MAKAI CLEARED",7);
+    sariel_terminal_text_check(6,"ENDING NOT IMPLEMENTED",3);
+    sariel_terminal_text_check(9,"A/B/START: NEW GAME",4);
     assert(!sariel.state().ray_visible && sariel.state().rain_target_y==183);
     assert(sariel.state().spray_pass==4 && !sariel.state().spray_target && sariel.state().spray_speed==112 && !sariel.state().spray_returning);
     const auto limit=sariel;const auto limit_frame=frame;const auto limit_timer=stage_timer;const int clear_score=stage_score;

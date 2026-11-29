@@ -58,7 +58,3 @@ private:
     bool pending_post_ = false, pending_flash_ = false;
     KonngaraRenderWork work_;
 };
-
-// Internal review helper retained for focused host checks. It has no in-ROM
-// keyboard shortcut; normal play uses the Stage20 encounter in main.cpp.
-bool konngara_combat_review(int start_set = 0);

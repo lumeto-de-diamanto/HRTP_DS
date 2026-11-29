@@ -94,6 +94,50 @@ class HostObjectCacheTests(unittest.TestCase):
 
 
 class PythonAuditTests(unittest.TestCase):
+    def test_review_helpers_are_outside_production_source_tree(self):
+        root = Path(__file__).resolve().parents[1]
+        self.assertFalse(list((root / 'source').rglob('*review*.cpp')))
+        for name in ('konngara_combat_review', 'mima_art_review', 'mima_combat_review'):
+            self.assertTrue((root / f'tests/support/{name}.cpp').is_file())
+        self.assertTrue((root / 'source/platform/mima_entrance.cpp').is_file())
+        for name in ('konngara_art_render.cpp', 'konngara_art_render.hpp',
+                     'yuugenmagan_review.cpp', 'yuugenmagan_phase1_review.cpp'):
+            self.assertFalse((root / 'source/platform' / name).exists())
+
+    def test_isolated_setup_apis_are_host_only(self):
+        root = Path(__file__).resolve().parents[1]
+        headers = ('main/boss/konngara.hpp', 'main/boss/sariel_opening.hpp',
+                   'main/boss/mima_phase1.hpp', 'main/boss/kikuri_phase1.hpp',
+                   'main/boss/elis_phase1.hpp', 'main/boss/yuugenmagan_phase1.hpp',
+                   'main/random.hpp', 'sariel_render.hpp', 'mima_combat_render.hpp',
+                   'yuugenmagan_combat_render.hpp', 'konngara_intro_render.hpp')
+        source = ''.join(f'#include "{name}"\n' for name in headers)
+        sdk = Path(os.environ.get('BLOCKSDS', '/opt/blocksds/core' if Path('/opt/blocksds/core').exists()
+                                  else '/opt/wonderful/thirdparty/blocksds/core'))
+        for host in (False, True):
+            with self.subTest(host=host):
+                command = ['g++', '-std=c++17', '-E', '-P', '-x', 'c++',
+                           '-Itools/viewport_stubs', '-Isource/engine', '-Isource/platform',
+                           '-I'+str(sdk / 'libs/libnds/include')]
+                if host:
+                    command.append('-DHRTP_HOST_TEST')
+                result = subprocess.run([*command, '-'], cwd=root, input=source,
+                                        text=True, capture_output=True, timeout=30)
+                self.assertEqual(result.returncode, 0, result.stderr)
+                for name in ('form2_checkpoint', 'form2_review_limit', 'begin_form2',
+                             'irand_state', 'irand_restore'):
+                    self.assertEqual(bool(re.search(r'\b'+name+r'\s*\(', result.stdout)), host, name)
+                self.assertEqual(bool(re.search(r'\bvoid\s+reset\s*\(\s*int\s+start_set', result.stdout)), host)
+                self.assertEqual(bool(re.search(r'\bstart_form2\s*\(\s*bool', result.stdout)), host)
+                self.assertEqual(bool(re.search(r'\breset\s*\(\s*bool\s+vortices', result.stdout)), host)
+                for parameter in ('second_block', 'phase4', 'phase3'):
+                    self.assertEqual(bool(re.search(r'\breset\s*\(\s*bool\s+'+parameter,
+                                                    result.stdout)), host, parameter)
+                for name in ('konngara_intro_preview', 'mima_phase1_review',
+                             'yuugenmagan_phase1_review', 'sariel_checkpoint_text',
+                             'sariel_checkpoint_label'):
+                    self.assertNotIn(name, result.stdout)
+
     def test_only_three_make_test_entry_points(self):
         root = Path(__file__).resolve().parents[1]
         pattern = r'^([\w-]*(?:test|sanitize|check-release)[\w-]*)\s*:'

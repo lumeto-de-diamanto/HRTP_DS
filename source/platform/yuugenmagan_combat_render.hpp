@@ -28,8 +28,6 @@ public:
     void end(); // caller holds black, or is restoring a failed pre-publish begin
 };
 
-bool yuugenmagan_phase1_review(bool phase3=true,bool phase5=true,bool phase9=true,bool phase12=true,bool phase13=true,bool defeat=true);
-bool yuugenmagan_death_animate(YuugenMaganCombatView &view,const YuugenMaganPhase1 &boss,bool fatal);
 // Exactly one native enemy glyph per active orb hitbox, independent of cel,
 // renderer lock, boss hit invincibility, camera visibility, or attack phase.
 void yuugenmagan_radar_render(const YuugenMaganPhase1State &state);

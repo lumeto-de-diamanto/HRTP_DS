@@ -122,9 +122,11 @@ void SarielOpening::update_form2(bool bomb_damage)
         // separate from its ordinary10000 hit points, never after the movie.
         stage_score+=50000;s.phase=101;s.frame=0;s.checkpoint=true;return;
     }
-    // Keep older isolated reviews; normal combat now preserves every live pool
-    // across repeated4..8 rings and stops ONLY at the separate HP0 limit above.
+#ifdef HRTP_HOST_TEST
+    // Isolated host oracles can stop at attack boundaries. Production preserves
+    // every live pool across4..8 rings and stops only at the HP0 boundary above.
     if(!form2_loop_ && (form2_leaf_double_ ? s.form2_loops>0 : s.pattern==form2_review_limit())) s.checkpoint=true;
+#endif
 }
 
 void SarielOpening::update_form2_leaves(int interval)

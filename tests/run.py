@@ -55,7 +55,7 @@ class HostBuilder:
         self.cxx = shlex.split(cxx)
         self.directory = directory / ('sanitize' if sanitize else 'host')
         self.directory.mkdir(parents=True, exist_ok=True)
-        self.flags = ['-std=c++17', '-Wall', '-Wextra'] + (
+        self.flags = ['-std=c++17', '-Wall', '-Wextra', '-DHRTP_HOST_TEST'] + (
             ['-O1', '-g', '-fsanitize=address,undefined', '-fno-omit-frame-pointer',
              '-fno-pie', '-no-pie'] if sanitize else ['-O2'])
         self.identity = {
@@ -302,10 +302,12 @@ def host_tests(args):
             'camera canvas video tiles stage_render background upper_hud hud_render font16x16 '
             'player_render orb_render shot_render item_render pellet_render popup boss_render '
             'palette_fx text_layer stage_entrance boss_gfx '
-            'konngara_combat_render konngara_combat_review konngara_defeat_render '
-            'konngara_intro_render menu_render bomb_render round_results mima_render mima_review '
-            'mima_combat_render mima_phase1_review mima_defeat_render kikuri_render kikuri_entrance kikuri_defeat_render '
+            'konngara_combat_render konngara_defeat_render '
+            'konngara_intro_render menu_render bomb_render round_results mima_render '
+            'mima_combat_render mima_entrance mima_defeat_render kikuri_render kikuri_entrance kikuri_defeat_render '
             'yuugenmagan_render yuugenmagan_combat_render yuugenmagan_defeat_render elis_render elis_entrance elis_defeat_render sariel_render').split()]
+        viewport += [f'tests/support/{name}.cpp' for name in (
+            'konngara_combat_review', 'mima_art_review', 'mima_combat_review')]
         intro = ['tests/test_konngara.cpp', 'tests/heap_probe.cpp',
                  *eng('main/boss/konngara_intro', 'main/math/trig')]
         intro += [platform + p + '.cpp' for p in

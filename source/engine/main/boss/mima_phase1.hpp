@@ -28,8 +28,8 @@ struct MimaPhase1State {
     ShootoutLaser lasers[SHOOTOUT_LASER_COUNT]{};
 };
 
-// Source b10j.cpp phases1/2/3. Optional first-block-only mode retains the
-// isolated six-HP oracle. Zero HP yields to the blocking defeat renderer;
+// Source b10j.cpp phases1/2/3. Isolated block selection is host-test-only.
+// Zero HP yields to the blocking defeat renderer;
 // progression remains owned by the caller, not this controller.
 // Caller updates before the orb; misses retain controller/HP/projectiles.
 class MimaPhase1 {
@@ -38,7 +38,11 @@ class MimaPhase1 {
     int angle_=0,radius_=0,speed_=0,target_left_=0;
     int hop_=-1,direction_=0,hit_clock_=0,particle_cycle_=1;
     bool meteor_=true;
+#ifdef HRTP_HOST_TEST
     bool second_block_=false;
+#else
+    static constexpr bool second_block_=true;
+#endif
     int firing_angle_=0;
     unsigned gameplay_frame_=0;
     void particles();
@@ -49,7 +53,10 @@ class MimaPhase1 {
     void pillars();
     void second_squares();
 public:
+    void reset_full();
+#ifdef HRTP_HOST_TEST
     void reset(bool second_block=false);
+#endif
     void update(bool bomb_damage=false);
     void update_lasers(); // original global laser pass, after boss/before orb
     void clear_defeat_projectiles();

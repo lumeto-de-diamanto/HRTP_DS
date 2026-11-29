@@ -11,9 +11,17 @@ int for_rank(int easy,int normal,int hard,int lunatic)
     const int values[]={easy,normal,hard,lunatic};return values[int(rank)>=0 && int(rank)<4 ? int(rank) : 1];
 }
 }
+#ifdef HRTP_HOST_TEST
+void ElisPhase1::reset_full() { reset(true,true); }
 void ElisPhase1::reset(bool second_block,bool final_block)
+#else
+void ElisPhase1::reset_full()
+#endif
 {
-    *this=ElisPhase1{};state_.health.reset(14);second_block_=second_block || final_block;final_block_=final_block;
+    *this=ElisPhase1{};state_.health.reset(14);
+#ifdef HRTP_HOST_TEST
+    second_block_=second_block || final_block;final_block_=final_block;
+#endif
 }
 ElisPoint ElisPhase1::random_surround()
 {

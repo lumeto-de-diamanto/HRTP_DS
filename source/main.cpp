@@ -168,40 +168,6 @@ static void check_sariel(bool okay,const char *part)
     while(true) swiWaitForVBlank();
 }
 
-static const char *sariel_checkpoint_label(const SarielOpeningState &s)
-{
-    if(s.phase==101) return "SECOND FORM DEFEAT CHECKPOINT";
-    if(s.phase==100) {
-        // Describe the ACTUAL next pattern, not the latest compiled milestone.
-        // A stale/incorrect continuation gate must not masquerade as progress.
-        switch(s.pattern) {
-        case 2: return "SECOND FORM RAIN CHECKPOINT";
-        case 3: return "DOUBLE SPRAY CHECKPOINT";
-        case 4: return s.form2_loops>0 ? "SECOND FORM LOOP CHECKPOINT" : "LEAF ATTACK CHECKPOINT";
-        case 5: return "SPARSE LEAF CHECKPOINT";
-        case 6: return "LEAF + SPRAY CHECKPOINT";
-        case 7: return "LEAF + RAIN CHECKPOINT";
-        case 8: return "LEAF + DOUBLE SPRAY CHECKPOINT";
-        default: return "SECOND FORM CHECKPOINT";
-        }
-    }
-    if(s.returned) return "FIRST ARENA RETURN CHECKPOINT";
-    return s.phase==3 || s.phase==5 || s.phase==7 ? "NEXT ATTACK NOT IMPLEMENTED" : "ARENA CHANGE NOT IMPLEMENTED";
-}
-static void sariel_checkpoint_text(const SarielOpeningState &s,int limit)
-{
-    text_layer_puts(2,3,"SARIEL IMPLEMENTATION LIMIT",TEXT_PAL_WHITE);
-    text_layer_puts(2,5,sariel_checkpoint_label(s),TEXT_PAL_WHITE);
-    char line[48];
-    snprintf(line,sizeof(line),"PHASE %d PATTERN %d",s.phase,s.pattern);
-    text_layer_puts(2,7,line,TEXT_PAL_WHITE);
-    if(limit<0) snprintf(line,sizeof(line),"LIMIT NONE HP %d FRAME %d",s.health.hp,s.frame);
-    else snprintf(line,sizeof(line),"LIMIT %d HP %d FRAME %d",limit,s.health.hp,s.frame);
-    text_layer_puts(2,8,line,TEXT_PAL_WHITE);
-    snprintf(line,sizeof(line),"LOOPS %d",s.form2_loops);
-    text_layer_puts(2,9,line,TEXT_PAL_WHITE);
-}
-
 static void check_mima(bool okay,const char *part)
 {
     if(okay) return;
@@ -485,10 +451,10 @@ static void stage_load(int scene, int stage, bool preserve_sfx = false, bool pre
     player_initialize();
     shots_initialize();
     popup_clear();
-    if(kikuri_boss) kikuri.reset(true,true,true);
-    if(yuugenmagan_boss) yuugenmagan.reset(true,true,true,true,true);
-    if(elis_boss) elis.reset(true,true);
-    if(sariel_boss) sariel.reset(true,true,true,true,true,true,true,true,true,true,true,true,true,true,true,true);
+    if(kikuri_boss) kikuri.reset_full();
+    if(yuugenmagan_boss) yuugenmagan.reset_full();
+    if(elis_boss) elis.reset_full();
+    if(sariel_boss) sariel.reset_full();
     if (stage_has_singyoku(scene,stage)) {
         singyoku_init();
         // Preserve the approved boss palette/frame cache beneath its title.
@@ -536,7 +502,7 @@ static void stage_load(int scene, int stage, bool preserve_sfx = false, bool pre
         check_mima(mima_view.begin(true),"combat");
         check_mima(music_play_track(NATIVE_LEGEND),"music");
         check_mima(mima_entrance_play(mima_view),"entrance");
-        mima.reset(true); // both approved blocks; no practice resource presets
+        mima.reset_full(); // both approved blocks
         render_frame();
         check_music();return; // LEGEND continues, never restart after spread-in
     }
@@ -766,8 +732,7 @@ static void gameplay_tick(uint16_t keys_held,uint16_t keys_down)
                     if(stage_score>hiscore) hiscore=stage_score;
                     render_hud();hud_radar_render();
                     check_sariel(sariel_view.form_change(sariel.state()),"form change");
-                    check_sariel(sariel.form2_checkpoint(),"second-form handoff");
-                    sariel.start_form2(true,true,true,true,true,true,true,true,true);
+                    sariel.start_form2();
                     check_sariel(sariel_view.enable_form2(),"second-form artwork");
                     score_extend_update(); // ordinary lethal-hit points qualify AFTER the frozen transition
                     render_frame();
@@ -789,9 +754,8 @@ static void gameplay_tick(uint16_t keys_held,uint16_t keys_down)
                     jigoku_cleared=true; // shared terminal route-clear gate
                     return;
                 }
-                render_frame();
-                sariel_checkpoint_text(sariel.state(),sariel.form2_review_limit());
-                return; // no defeat, bonus, route clear or invented next attack
+                check_sariel(false,"unexpected combat phase");
+                return;
             }
             sariel.update_lasers();
         } else if(stage_has_singyoku(current_scene,current_stage)) {

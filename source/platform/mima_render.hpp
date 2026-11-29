@@ -7,7 +7,7 @@ constexpr int MIMA_STILL_FRAME = 41, MIMA_CAST_FRAME = 42, MIMA_METEOR_FRAME = 4
 constexpr int MIMA_BASE_LEFT = 256, MIMA_BASE_TOP = 120;
 bool mima_art_asset_valid(const void *data, size_t size);
 
-// Review-only owner of immutable art; shares the permanent4KiB boss OBJ cache.
+// Immutable art owner used by normal combat; shares the permanent4KiB boss OBJ cache.
 // Caller ends Konngara before begin(). No per-frame allocation/decoding/I/O.
 class MimaView {
     u8 *data_ = nullptr;
@@ -21,7 +21,3 @@ public:
     void end();
     bool frame(int asset_frame, int left=MIMA_BASE_LEFT, int top=MIMA_BASE_TOP,bool hidden=false);
 };
-
-// Development-only art/entrance gallery. No combat, HP damage or Stage10 unlock.
-// Caller reloads its current stage after return (including after failure).
-bool mima_art_review(int lives, int bombs, unsigned timer);

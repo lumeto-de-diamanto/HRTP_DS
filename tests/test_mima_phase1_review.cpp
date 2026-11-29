@@ -9,6 +9,7 @@
 #include <string>
 #include <vector>
 #include "mima_combat_render.hpp"
+#include "support/review_helpers.hpp"
 #include "main/player/player.hpp"
 #include "main/player/orb.hpp"
 #include "main/player/shot.hpp"

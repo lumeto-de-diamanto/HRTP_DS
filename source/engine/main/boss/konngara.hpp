@@ -8,7 +8,11 @@ const BossEntity &konngara_hitbox();
 // complete marks combat's end; the platform handles defeat and future ending handoff.
 class KonngaraCombat {
 public:
-    void reset(int start_set = 0); // 0:first, 1:phase2, 2:phase4, 3:phase6 (practice only)
+#ifdef HRTP_HOST_TEST
+    void reset(int start_set=0); // isolated phase entry for host oracles only
+#else
+    void reset();
+#endif
     void update(bool bomb_damage = false);
     void update_lasers(); // after boss dispatch, before orb/pellet movement
     const KonngaraCombatState &state() const { return state_; }

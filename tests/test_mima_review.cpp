@@ -8,6 +8,7 @@
 #include <iterator>
 #include <vector>
 #include "mima_render.hpp"
+#include "support/review_helpers.hpp"
 #include "main/boss/mima_intro.hpp"
 #include "main/boss/singyoku.hpp"
 #include "main/player/player.hpp"

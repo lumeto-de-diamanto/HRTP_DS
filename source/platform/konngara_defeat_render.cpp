@@ -228,8 +228,8 @@ bool KonngaraCombatView::defeat(bool hit_flash)
         previous=frame;first=false;
     }
     std::fclose(file);
-    // Last scroll/reset is black. Restore unused text inks only so the practice
-    // result can be shown, retaining the black scene until its normal cleanup.
+    // Last scroll/reset is black. Restore text inks for the route-clear message,
+    // retaining the black scene until normal cleanup.
     for(int i=208;i<256;++i) BG_PALETTE[i]=bg_palette_[i];
     bgShow(0);
     return true;

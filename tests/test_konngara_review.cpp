@@ -8,6 +8,7 @@
 #include <vector>
 #include "heap_probe.hpp"
 #include "konngara_combat_render.hpp"
+#include "support/review_helpers.hpp"
 #include "camera.hpp"
 #include "canvas.hpp"
 #include "video.hpp"

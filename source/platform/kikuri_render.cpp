@@ -199,7 +199,7 @@ bool KikuriView::present_combat(int death_shake)
     if(!canvas_buffer_present(true)) return false;
     install_background();video_bomb_commit();present_souls();
     // This static bitmap boss follows the camera1:1, like Konngara, not the
-    // regular-stage parallax of the background currently borrowed by review.
+    // regular-stage parallax of the incoming scene.
     video_apply_death_shake(death_shake<0 ? video_bomb_shake() : death_shake,true);
     oamUpdate(&oamMain);video_stage_reveal(true);
     return true;

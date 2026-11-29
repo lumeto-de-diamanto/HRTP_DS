@@ -97,16 +97,21 @@ struct SarielOpeningState {
     SarielLeaf leaves[30]{};
     int form2_loops=0; // source8->4 returns; never reset between combat rings
 };
-// First-form opening ring; optional continuation keeps older isolated oracles.
-// Stops at the next unimplemented pattern or
-// arena block, or at the form1 transition on HP0. Never reports a boss victory.
+// Complete two-form encounter. Optional isolated boundaries are host-test-only;
+// production runs both complete first-form rings and second-form loops to HP0.
 class SarielOpening {
     SarielOpeningState state_{};
     int hit_clock_=0;
     int wand_clock_=0,approach_end_=145,bird_interval_=15;
-    bool vortices_=false,birds_=false,transition_=false,arena2_=false,wand_done_=false;
+    bool wand_done_=false;
+#ifdef HRTP_HOST_TEST
+    bool vortices_=false,birds_=false,transition_=false,arena2_=false;
+#else
+    static constexpr bool vortices_=true,birds_=true,transition_=true,arena2_=true;
+#endif
     int flake_wand_clock_=0,sling_interval_=3,ring_interval_=12;
     unsigned char ring_angle_=0;
+#ifdef HRTP_HOST_TEST
     bool slings_=false,arena3_transition_=false;
     bool arena3_lasers_=false,arena3_rain_=false,arena3_radial_=false,arena3_complete_=false;
     bool arena4_transition_=false,arena4_birds_=false,arena4_spreads_=false,arena4_complete_=false;
@@ -114,6 +119,12 @@ class SarielOpening {
     bool form2_rain_=false,form2_double_spray_=false,form2_leaves_=false,form2_sparse_=false;
     bool form2_leaf_spray_=false,form2_leaf_rain_=false,form2_leaf_double_=false;
     bool form2_loop_=false;
+#else
+    static constexpr bool slings_=true,arena3_transition_=true;
+    static constexpr bool arena3_lasers_=true,arena3_rain_=true,arena3_radial_=true,arena3_complete_=true;
+    static constexpr bool arena4_transition_=true,arena4_birds_=true,arena4_spreads_=true,arena4_complete_=true;
+    static constexpr bool arena1_return_=true,form1_loop_=true;
+#endif
     int bottom_target_=2,bottom_debris_=3;
     int stacks_cel_=0; // source static starts with vortex cels; persists across attack rings
     unsigned char radial_angle_=0,radial_velocity_=0;
@@ -138,13 +149,21 @@ class SarielOpening {
     void update_form2(bool bomb_damage);
     void update_form2_leaves(int interval);
 public:
+    void reset_full();
+#ifdef HRTP_HOST_TEST
     void reset(bool vortices=false,bool birds=false,bool transition=false,bool arena2=false,bool slings=false,bool arena3_transition=false,bool arena3_lasers=false,bool arena3_rain=false,bool arena3_radial=false,bool arena3_complete=false,bool arena4_transition=false,bool arena4_birds=false,bool arena4_spreads=false,bool arena4_complete=false,bool arena1_return=false,bool form1_loop=false);
+#endif
     void update(bool bomb_damage=false);
     void update_lasers();
     void clear_form1_projectiles();
-    bool form2_checkpoint(); // retain the older isolated transition-only boundary
-    void start_form2(bool run=false,bool rain=false,bool double_spray=false,bool leaves=false,bool sparse=false,bool leaf_spray=false,bool leaf_rain=false,bool leaf_double=false,bool loop=false); // optional review boundaries
+#ifdef HRTP_HOST_TEST
+    bool form2_checkpoint(); // isolated transition boundary for host oracles
+#endif
+    void start_form2();
+#ifdef HRTP_HOST_TEST
+    void start_form2(bool run,bool rain=false,bool double_spray=false,bool leaves=false,bool sparse=false,bool leaf_spray=false,bool leaf_rain=false,bool leaf_double=false,bool loop=false);
     // -1: no attack boundary; source rings continue until the separate HP0 limit.
     int form2_review_limit() const {return form2_loop_ ? -1 : form2_leaf_double_ ? 4 : form2_leaf_rain_ ? 8 : form2_leaf_spray_ ? 7 : form2_sparse_ ? 6 : form2_leaves_ ? 5 : form2_double_spray_ ? 4 : form2_rain_ ? 3 : 2;}
+#endif
     const SarielOpeningState &state() const {return state_;}
 };

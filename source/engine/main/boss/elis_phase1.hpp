@@ -28,15 +28,20 @@ struct ElisPhase1State {
 // b15m.cpp phases1..5. Uses native PC-98 coordinates; caller updates before
 // orb/pellets/shots, and updates lasers in the original global pass afterward.
 // The checkpoint is deliberately the source's HP+teleport+grace boundary, not
-// an immediate stop at10/6HP. Default mode retains the first-block oracle;
-// second_block enables phase3; final_block enables bat/girl combat through0HP.
+// an immediate stop at10/6HP. Production includes bat/girl combat through0HP;
+// optional isolated block boundaries exist only for host oracles.
 // Caller presents defeat at the final checkpoint; no natural progression.
 class ElisPhase1 {
     ElisPhase1State state_{};
     MissilePool missiles_;
     unsigned gameplay_frame_=0;
     int hit_clock_=0,direction_=0,parameter_=0,circle_frame_=0;
-    bool hp_filled_=false,second_block_=false,final_block_=false;
+    bool hp_filled_=false;
+#ifdef HRTP_HOST_TEST
+    bool second_block_=false,final_block_=false;
+#else
+    static constexpr bool second_block_=true,final_block_=true;
+#endif
     int bat_lock_=0,bat_vx_=0,bat_vy_=0,bat_until_=0,safety_frame_=0;
     ElisPoint random_surround();
     void teleport(bool centered=false);
@@ -60,7 +65,10 @@ class ElisPhase1 {
     void wing_spreads();
     void end_girl();
 public:
+    void reset_full();
+#ifdef HRTP_HOST_TEST
     void reset(bool second_block=false,bool final_block=false);
+#endif
     void update(bool bomb_damage=false);
     void update_lasers();
     void clear_defeat_projectiles(); // source0HP clear; caller clears moving pellets

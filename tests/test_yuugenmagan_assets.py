@@ -49,7 +49,7 @@ class YuugenMaganAssets(unittest.TestCase):
         self.assertNotIn('yuugenmagan',navigator)
         self.assertNotIn('yuugenmagan_art_review',main)
         self.assertNotIn('yuugenmagan_phase1_review',main)
-        self.assertIn('yuugenmagan.reset(true,true,true,true,true)',main)
+        self.assertIn('yuugenmagan.reset_full()',main)
         self.assertIn('yuugenmagan_view.defeat(',main)
         self.assertIn('stage_load(3,0,false,true)',main)
 

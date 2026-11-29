@@ -1,6 +1,6 @@
 #pragma once
 
-// Sariel currently ends at a non-victory opening-pattern implementation limit.
+// Reachable scenes include all seven complete boss encounters; scene7 is unused.
 constexpr int scene_stage_count(int scene) { return scene >= 0 && scene <= 6 ? 5 : 4; }
 constexpr bool stage_has_singyoku(int scene, int stage) { return scene == 0 && stage == 4; }
 constexpr bool stage_has_yuugenmagan(int scene, int stage) { return scene == 1 && stage == 4; }

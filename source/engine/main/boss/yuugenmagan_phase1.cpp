@@ -5,11 +5,18 @@
 #include "main/math/vector.hpp"
 #include "main/random.hpp"
 
+#ifdef HRTP_HOST_TEST
+void YuugenMaganPhase1::reset_full() { reset(true,true,true,true,true); }
 void YuugenMaganPhase1::reset(bool phase3,bool phase5,bool phase9,bool phase12,bool phase13)
+#else
+void YuugenMaganPhase1::reset_full()
+#endif
 {
     *this=YuugenMaganPhase1{};state_.health.reset(16);
+#ifdef HRTP_HOST_TEST
     phase3_=phase3 || phase5 || phase9 || phase12 || phase13;phase5_=phase5 || phase9 || phase12 || phase13;
     phase9_=phase9 || phase12 || phase13;phase12_=phase12 || phase13;phase13_=phase13;
+#endif
     for(int i=0;i<YUUGENMAGAN_EYES;++i)
         state_.eyes[i]={YUUGENMAGAN_LEFT[i],YUUGENMAGAN_TOP[i],64,48,-4,-4,68,48,false};
 }

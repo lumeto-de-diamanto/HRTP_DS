@@ -13,10 +13,17 @@ int for_rank(int easy,int normal,int hard,int lunatic) {
 }
 }
 
+#ifdef HRTP_HOST_TEST
+void MimaPhase1::reset_full() { reset(true); }
 void MimaPhase1::reset(bool second_block)
+#else
+void MimaPhase1::reset_full()
+#endif
 {
     *this=MimaPhase1{};state_.health.reset(12);
+#ifdef HRTP_HOST_TEST
     second_block_=second_block;
+#endif
     // Source phase0's particle update increments cycle once without spawning,
     // then initializes the alternating hop direction after entrance playback.
     direction_=irand()%2;

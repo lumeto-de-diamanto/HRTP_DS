@@ -6,6 +6,16 @@
 #include "rank.h"
 #include "sound_effects.hpp"
 
+void SarielOpening::reset_full()
+{
+#ifdef HRTP_HOST_TEST
+    reset(true,true,true,true,true,true,true,true,true,true,true,true,true,true,true,true);
+#else
+    *this=SarielOpening{};state_.health.reset(18);
+    state_.patterns_until_next=irand()%6+1;
+#endif
+}
+#ifdef HRTP_HOST_TEST
 void SarielOpening::reset(bool vortices,bool birds,bool transition,bool arena2,bool slings,bool arena3_transition,bool arena3_lasers,bool arena3_rain,bool arena3_radial,bool arena3_complete,bool arena4_transition,bool arena4_birds,bool arena4_spreads,bool arena4_complete,bool arena1_return,bool form1_loop)
 {
     *this=SarielOpening{};state_.health.reset(18);
@@ -13,6 +23,7 @@ void SarielOpening::reset(bool vortices,bool birds,bool transition,bool arena2,b
     vortices_=vortices || birds || transition || arena2_;birds_=birds || transition || arena2_;transition_=transition || arena2_;
     state_.patterns_until_next=irand()%6+1; // source phase0's single pattern-count draw
 }
+#endif
 void SarielOpening::update(bool bomb_damage)
 {
     auto &s=state_;if(s.checkpoint) return;
@@ -55,21 +66,32 @@ void SarielOpening::update(bool bomb_damage)
     }
     if((s.pattern==2 && !birds_) || (s.pattern==1 && !vortices_)) s.checkpoint=true;
 }
+void SarielOpening::start_form2()
+{
+    state_=SarielOpeningState{};state_.phase=100;state_.entity.orb_active=true;
+    state_.health.reset(9);hit_clock_=0; // approved tuning; source had6
+#ifdef HRTP_HOST_TEST
+    form2_loop_=form2_leaf_double_=form2_leaf_rain_=form2_leaf_spray_=true;
+    form2_sparse_=form2_leaves_=form2_double_spray_=form2_rain_=true;
+#endif
+}
+#ifdef HRTP_HOST_TEST
 bool SarielOpening::form2_checkpoint()
 {
     if(state_.phase!=99 || !state_.checkpoint || state_.health.hp!=0) return false;
-    start_form2();
+    start_form2(false);
     return true;
 }
 void SarielOpening::start_form2(bool run,bool rain,bool double_spray,bool leaves,bool sparse,bool leaf_spray,bool leaf_rain,bool leaf_double,bool loop)
 {
-    state_=SarielOpeningState{};state_.phase=100;state_.checkpoint=!run;
+    start_form2();state_.checkpoint=!run;
     form2_loop_=loop;form2_leaf_double_=leaf_double || loop;
     form2_leaf_rain_=leaf_rain || form2_leaf_double_;form2_leaf_spray_=leaf_spray || form2_leaf_rain_;
     form2_sparse_=sparse || form2_leaf_spray_;form2_leaves_=leaves || form2_sparse_;
     form2_double_spray_=double_spray || form2_leaves_;form2_rain_=rain || form2_double_spray_;
     state_.entity.orb_active=run;state_.health.reset(9);hit_clock_=0; // user-approved publication tuning; source had6
 }
+#endif
 void SarielOpening::clear_form1_projectiles()
 {
     for(auto &laser:state_.lasers) laser={};

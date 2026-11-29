@@ -1100,6 +1100,7 @@ bool SarielView::read_cached_asset(const char *path,unsigned offset,unsigned max
     if(!valid(out,d.file_bytes)) return asset_failure(SarielAssetFailure::Validation);
     return true;
 }
+#ifdef HRTP_HOST_TEST
 bool SarielView::begin_form2()
 {
     if(!active_ || form2_) return false;
@@ -1107,6 +1108,7 @@ bool SarielView::begin_form2()
     intro_=false;camera.snap_center();canvas_clear();
     return load_form_change() && publish_form2();
 }
+#endif
 bool SarielView::form_change(const SarielOpeningState &s)
 {
     if(!active_ || form2_ || s.phase!=99 || !s.checkpoint || s.health.hp!=0 || s.arena<0 || s.arena>3) return false;
