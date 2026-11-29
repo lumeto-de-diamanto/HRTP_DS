@@ -12,6 +12,8 @@
 #include "music.hpp"
 #include "sound_effects.hpp"
 #include "mima_render.hpp"
+#include "video.hpp"
+#include "canvas.hpp"
 
 std::vector<int> test_effects;
 void mdrv2_se_play(int id) { test_effects.push_back(id); }
@@ -20,9 +22,36 @@ void sfx_stop() {}
 static bool playing,paused;
 static NativeTrackId active_track=NATIVE_ST0;
 static unsigned music_origin;
+static bool model_music_heap;
+static void *music_heap;
 bool music_init() { return true; }
-bool music_prepare_track(NativeTrackId) { return true; }
+bool music_prepare_track(NativeTrackId track) {
+    if(model_music_heap && (!music_heap || track!=active_track)) {
+        test_heap_release(music_heap);music_heap=nullptr;
+        if(track==NATIVE_TENSI || track==NATIVE_SHUGEN) {
+            if(track==NATIVE_SHUGEN) {
+                // Model slow file/IPC work: the complete transition image,
+                // including the masked HUD, must survive until the safe commit.
+                assert((REG_WININ&0x1515)==0x0404);
+                for(int i=0;i<256*192;++i) assert(BG_BMP_RAM(CANVAS_BMP_BLOCK)[i]&0x8000);
+                swiWaitForVBlank();REG_VCOUNT=260;
+            }
+            std::ifstream file(track==NATIVE_TENSI ? "nitro:/audio/native/tensi.nsq" :
+                "nitro:/audio/native/shugen.nsq",std::ios::binary|std::ios::ate);
+            assert(file && file.tellg()>0);
+            music_heap=test_heap_reserve(size_t(file.tellg()));
+            if(!music_heap) {
+                std::fprintf(stderr,"PCM allocation failed for %s: %zu resident bytes, %zu requested, %zu heap budget\n",
+                    track==NATIVE_TENSI ? "TENSI" : "SHUGEN",test_heap_bytes,size_t(file.tellg()),test_heap_limit);
+                playing=paused=false;return false;
+            }
+        }
+        active_track=track;playing=paused=false;
+    }
+    return true;
+}
 bool music_play_track(NativeTrackId track) {
+    if(!music_prepare_track(track)) return false;
     if(!playing || track!=active_track) music_origin=test_vblank_count;
     active_track=track;playing=true;paused=false;return true;
 }
@@ -208,6 +237,69 @@ static void boss_scene_lifetimes()
     }
 }
 
+static void sariel_form_change_lifetimes()
+{
+    start_new_game();
+    const auto heap=test_heap_bytes,blocks=test_heap_count,objects=test_obj_count;
+    // Include actual packaged PCM sizes, unlike the ordinary no-allocation
+    // music fake. Both forms must work under a DS-sized shared heap budget.
+    model_music_heap=true;test_heap_limit=heap+2100000;
+    size_t second_form_heap=0,second_form_blocks=0;
+    for(int arena=0;arena<4;++arena) {
+        stage_load(5,4);
+        const auto first_form_heap=test_heap_bytes;
+        auto &s=const_cast<SarielOpeningState&>(sariel.state());
+        s.arena=arena;s.phase=arena*2+1;s.checkpoint=false;s.health.hp=0;
+        gameplay_tick(0,0); // real lethal checkpoint -> movie/music -> form2
+        assert(s.phase==100 && !s.checkpoint && active_track==NATIVE_SHUGEN && playing);
+        assert(test_heap_bytes+300000<first_form_heap);
+        if(arena) assert(test_heap_bytes==second_form_heap && test_heap_count==second_form_blocks);
+        second_form_heap=test_heap_bytes;second_form_blocks=test_heap_count;
+        assert(test_bgs[3].type==BgType_Bmp8 && REG_WININ==0x1919);
+        for(int tick=0;tick<3;++tick) gameplay_tick(0,0);
+        if(arena==3) {
+            s.health.hp=0;gameplay_tick(0,0);
+            assert(s.phase==101 && jigoku_cleared);
+        }
+        // The next iteration retries Sariel DIRECTLY, still holding SHUGEN.
+        // Its preloaded TENSI must replace that PCM before new artwork loads.
+    }
+    stage_load(0,0);
+    assert(!g_canvas_target && !music_heap);
+    assert(test_heap_bytes==heap && test_heap_count==blocks && test_obj_count==objects);
+    // Allocation and short-read failures must release a candidate cache and
+    // allow a later load or normal stage cleanup without dangling ownership.
+    for(bool allocation:{true,false}) {
+        stage_load(5,4);
+        auto &s=const_cast<SarielOpeningState&>(sariel.state());
+        s.phase=99;s.checkpoint=true;s.health.hp=0;
+        assert(sariel_view.form_change(s));sariel.start_form2();
+        const auto before=test_heap_bytes,count=test_heap_count;
+        if(allocation) test_heap_fail_after=0;else test_file_read_limit=0;
+        assert(!sariel_view.enable_form2());
+        test_heap_fail_after=-1;test_file_read_limit=size_t(-1);
+        assert(sariel_view.asset_diagnostics().failure==
+            (allocation ? SarielAssetFailure::Allocation : SarielAssetFailure::Read));
+        assert(test_heap_bytes==before && test_heap_count==count);
+        assert(sariel_view.enable_form2());render_frame();
+        stage_load(0,0);
+        assert(!g_canvas_target && !music_heap);
+        assert(test_heap_bytes==heap && test_heap_count==blocks && test_obj_count==objects);
+    }
+    // A failed music allocation happens AFTER retiring the old art. Cleanup
+    // must not try to restore its freed scratch or free its buffers twice.
+    stage_load(5,4);
+    auto &s=const_cast<SarielOpeningState&>(sariel.state());
+    s.phase=99;s.checkpoint=true;s.health.hp=0;
+    test_heap_fail_after=0;assert(!sariel_view.form_change(s));test_heap_fail_after=-1;
+    assert(!std::strcmp(sariel_view.error(),"Cannot start second-form music"));
+    stage_load(0,0);
+    assert(!g_canvas_target && !music_heap);
+    assert(test_heap_bytes==heap && test_heap_count==blocks && test_obj_count==objects);
+    test_heap_limit=size_t(-1);model_music_heap=false;
+    std::puts("Sariel memory: four-arena lethal handoffs/retries with resident PCM under 2.1MB, hidden staging through slow audio, compact form2/defeat and allocation/read/music failure cleanup passed");
+}
+
 template<class Boss> static void complete_controller()
 {
     player_initialize();invincible=true;orb_set_position(10000,10000);shots_initialize();
@@ -280,7 +372,7 @@ int main()
     assert(item_render_init() && boss_render_init() && upper_hud_init());
     initialize_irand(1234);rank=RANK_NORMAL;
     input_and_miss_flow();intro_continuity();sariel_hud_handoff();
-    boss_scene_lifetimes();missile_behavior();controller_progression();rejected_assets_release_ownership();
+    boss_scene_lifetimes();sariel_form_change_lifetimes();missile_behavior();controller_progression();rejected_assets_release_ownership();
     assert(test_vram.before==0xDEADBEEF && test_vram.after==0xDEADBEEF);
     assert(test_sub_vram.before==0xC0FFEE11 && test_sub_vram.after==0xC0FFEE11);
     std::puts("Game flow: input/serve/miss/extend, full boss controllers, all boss resource handoffs, rejected assets, kanji continuity and Sariel HUD-strip regressions passed");

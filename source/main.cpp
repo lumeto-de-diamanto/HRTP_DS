@@ -521,6 +521,9 @@ static void stage_load(int scene, int stage, bool preserve_sfx = false, bool pre
         render_frame();check_music();return; // KAMI2 continues from the approved entrance
     }
     if(sariel_boss) {
+        // Retire a previous attempt's larger SHUGEN buffer before allocating
+        // first-form artwork. Preloading must not start the intro music yet.
+        check_sariel(music_prepare_track(NATIVE_TENSI),"music preload");
         check_sariel(sariel_view.begin(),"artwork");
         check_sariel(music_play_track(NATIVE_TENSI),"music");
         check_sariel(sariel_entrance_play(sariel_view),"entrance");

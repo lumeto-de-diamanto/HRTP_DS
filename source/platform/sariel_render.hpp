@@ -14,7 +14,7 @@ bool sariel_form_change_asset_valid(const void *data,size_t size);
 bool sariel_form2_asset_valid(const void *data,size_t size);
 bool sariel_indexed_asset_valid(const void *data,size_t size);
 enum class SarielAssetFailure {
-    None,State,Open,SeekEnd,Tell,Size,Capacity,SeekStart,Read,TrailingData,EndRead,Close,Validation
+    None,State,Open,SeekEnd,Tell,Size,Capacity,Allocation,SeekStart,Read,TrailingData,EndRead,Close,Validation
 };
 const char *sariel_asset_failure_name(SarielAssetFailure failure);
 struct SarielAssetDiagnostics {
@@ -52,7 +52,7 @@ struct SarielRenderWork {
 // in Bmp8. Moving birds/rays/flames use opaque DS pixels, not background mixtures.
 class SarielView {
     u8 *data_=nullptr,*indexed_=nullptr;
-    size_t data_size_=0; // immutable allocation bound, never inferred from mutable cache bytes
+    size_t data_size_=0; // current allocation bound, never inferred from mutable cache bytes
     u16 *memory_=nullptr,*shield_gfx_=nullptr;
     u16 saved_palette_[256]{},saved_obj_[144]{},colors_[16]{};
     bool indexed_ready_=false,indexed_full_=false;

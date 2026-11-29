@@ -174,6 +174,11 @@ def host_tests(args):
         # decoder, synthetic artwork reference or captured audio is constructed.
         for path in Path('nitrofs').glob('*.bin'):
             shutil.copyfile(path, destination / path.name)
+        music_directory = destination / 'audio/native'
+        music_directory.mkdir(parents=True, exist_ok=True)
+        for track in ('tensi', 'shugen'):
+            shutil.copyfile(Path('nitrofs/audio/native') / (track + '.nsq'),
+                            music_directory / (track + '.nsq'))
         run('game_flow', sources, graphics, ['-Wl,--wrap=malloc,--wrap=free,--wrap=fread'], cwd=runtime)
 
     if selected('audio'):

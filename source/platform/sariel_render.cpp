@@ -28,7 +28,7 @@ constexpr int a2_rects[3][4]={{152,64,24,24},{140,88,48,48},{148,16,48,48}};
 constexpr int indexed_rects[3][4]={{152,64,24,24},{136,88,56,48},{144,16,56,48}};
 constexpr unsigned a2_effect_capacity=512;
 constexpr unsigned restore_scratch_start=104448,restore_scratch_bytes=18432;
-constexpr unsigned form2_offset=400000;
+constexpr unsigned form2_capacity=574810;
 static_assert(restore_scratch_start+restore_scratch_bytes==world_pixels*2,"A2 restore must stay above native touched quads and indexed staging");
 template<class Byte> bool native2_packed_valid(Byte byte,unsigned size) {
     unsigned at=0,decoded=0;
@@ -312,7 +312,7 @@ bool SarielView::compose(const SarielOpeningState &s)
         if(s.phase!=100 || !s.checkpoint) return false;
         camera.snap_center();pending_=true;return true;
     }
-    if(!active_ || camera.left<0 || camera.left>64 || s.shield_puts<0 || s.dress_puts<0 || s.circle< -1 || s.circle>=10 || s.radius<0 || s.radius>64 ||
+    if(!active_ || !data_ || camera.left<0 || camera.left>64 || s.shield_puts<0 || s.dress_puts<0 || s.circle< -1 || s.circle>=10 || s.radius<0 || s.radius>64 ||
         s.wand<0 || s.wand>2 || s.vortex_cel< -1 || s.vortex_cel>2 || s.shield< -1 || s.shield>3 || s.dress< -1 || s.dress>3 ||
         (s.shield_puts>0 && s.shield<0) || (s.dress_puts>0 && s.dress<0) || s.eggs<0 || s.eggs>30 ||
         s.arena<0 || s.arena>3 || s.shake< -2 || s.shake>2 || s.gust_serial<0 || s.gust_serial>60 || s.gust_column< -1 || s.gust_column>19 || s.gust_index<0 || s.gust_index>2 || s.debris_serial<0 || s.debris_cel<0 || s.debris_cel>5) return false;
@@ -936,7 +936,7 @@ bool SarielView::present(int death_shake)
     if(form2_) {
         const int shake=death_shake<0 ? video_bomb_shake() : death_shake;
         if(!form2_loaded_) camera.snap_center();
-        const auto *asset=data_+form2_offset;
+        const auto *asset=data_;
         if(form2_loaded_ && form2_install_) {
             g_bg_id_background=bgInitHidden(3,BgType_Bmp8,BgSize_B8_512x256,4,0);
             bgSetPriority(g_bg_id_background,3);bgWrapOn(g_bg_id_background);
@@ -1044,6 +1044,7 @@ const char *sariel_asset_failure_name(SarielAssetFailure failure)
     case SarielAssetFailure::Tell: return "file size query";
     case SarielAssetFailure::Size: return "invalid file size";
     case SarielAssetFailure::Capacity: return "asset span capacity";
+    case SarielAssetFailure::Allocation: return "asset RAM allocation";
     case SarielAssetFailure::SeekStart: return "file rewind";
     case SarielAssetFailure::Read: return "asset read";
     case SarielAssetFailure::TrailingData: return "unexpected trailing data";
@@ -1111,7 +1112,7 @@ bool SarielView::begin_form2()
 #endif
 bool SarielView::form_change(const SarielOpeningState &s)
 {
-    if(!active_ || form2_ || s.phase!=99 || !s.checkpoint || s.health.hp!=0 || s.arena<0 || s.arena>3) return false;
+    if(!active_ || !data_ || form2_ || s.phase!=99 || !s.checkpoint || s.health.hp!=0 || s.arena<0 || s.arena>3) return false;
     auto fail=[&](const char *why) {std::snprintf(error_,sizeof(error_),"%s",why);return false;};
     auto vblank=[]() {do {swiWaitForVBlank();} while(REG_VCOUNT<192 || REG_VCOUNT>=200);};
     // Reproject BEFORE freezing, including initial-A1's independent boss OBJ.
@@ -1196,14 +1197,25 @@ bool SarielView::publish_form2()
     // A5 now fully masks the top screen, including the hidden HUD strip.
     // Stage A6 BEHIND it, then switch BG3
     // and erase the overlay at one VBlank. Never expose a mixed indexed/RGB page.
-    if(!music_play_track(NATIVE_SHUGEN)) return fail("Cannot start second-form music");
     auto *staged=quad_scratch();const auto *map6=asset+dword(asset+28),*colors6=asset+dword(asset+40);
     for(unsigned i=0;i<256*192;++i) staged[i]=word(colors6+map6[i]*2);
     DC_FlushRange(staged,256*192*2);vblank();
     dmaCopyHalfWords(3,staged+24*256,BG_BMP_RAM(4)+24*256,256*168*2);
-    canvas_clear();canvas_buffer_prepare();vblank();
-    DC_FlushRange(staged,256*24*2);
+    vblank();DC_FlushRange(staged,256*24*2);
     dmaCopyHalfWords(3,staged,BG_BMP_RAM(4),256*24*2);
+    // A5 still covers the complete screen, including the HUD. A6 is now
+    // wholly staged in VRAM: no reader/DMA needs the old artwork or scratch.
+    // Free the LARGE first-form allocations before Client::load releases
+    // TENSI and allocates SHUGEN, leaving large contiguous holes on retries.
+    end_gust();
+    oamSetHidden(&oamMain,BOSS_OAM_SLOT,true);oamSetHidden(&oamMain,BOSS_OAM_SLOT+1,true);oamUpdate(&oamMain);
+    if(shield_gfx_) {oamFreeGfx(&oamMain,shield_gfx_);shield_gfx_=nullptr;}
+    std::free(indexed_);indexed_=nullptr;
+    std::free(data_);data_=nullptr;data_size_=0;
+    if(!music_play_track(NATIVE_SHUGEN)) return fail("Cannot start second-form music");
+    // File I/O/IPC can overrun VBlank. Keep the opaque A5 canvas until a fresh
+    // safe commit can install A6 and retire the overlay together.
+    canvas_clear();canvas_buffer_prepare();vblank();
     g_bg_id_background=bgInitHidden(3,BgType_Bmp16,BgSize_B16_256x256,4,0);
     bgSetPriority(g_bg_id_background,3);bgWrapOn(g_bg_id_background);bgSetScroll(g_bg_id_background,0,0);
     bgSetScroll(g_bg_id_canvas,0,0);bgSetScroll(g_bg_id_tiles,camera.left,0);
@@ -1215,7 +1227,7 @@ bool SarielView::publish_form2()
 }
 bool sariel_form2_asset_valid(const void *data,size_t size)
 {
-    if(!data || size<64 || size>574810) return false;
+    if(!data || size<64 || size>form2_capacity) return false;
     const auto *p=static_cast<const u8*>(data);const unsigned count=dword(p+16);
     const unsigned background_count=dword(p+56);
     if(std::memcmp(p,"SF22",4) || dword(p+4)!=size || dword(p+8)!=320 || dword(p+12)!=200 ||
@@ -1235,18 +1247,29 @@ bool sariel_form2_asset_valid(const void *data,size_t size)
 }
 bool SarielView::enable_form2()
 {
-    if(!active_ || !form2_ || form2_loaded_) {
+    if(!active_ || !form2_ || form2_loaded_ || data_) {
         asset_diagnostics_={};asset_diagnostics_.path="nitro:/sariel_form2.bin";
         asset_diagnostics_.allocation_bytes=data_size_;return asset_failure(SarielAssetFailure::State);
     }
-    if(!read_cached_asset("nitro:/sariel_form2.bin",form2_offset,574810,sariel_form2_asset_valid)) return false;
+    // Only the compact second-form asset remains resident; first-form offsets
+    // and their former 400000-byte prefix are no longer live storage.
+    errno=0;data_=static_cast<u8*>(std::malloc(form2_capacity));
+    if(!data_) {
+        asset_diagnostics_={};asset_diagnostics_.path="nitro:/sariel_form2.bin";
+        asset_diagnostics_.capacity=form2_capacity;
+        return asset_failure(SarielAssetFailure::Allocation,errno);
+    }
+    data_size_=form2_capacity;
+    if(!read_cached_asset("nitro:/sariel_form2.bin",0,form2_capacity,sariel_form2_asset_valid)) {
+        std::free(data_);data_=nullptr;data_size_=0;return false;
+    }
     form2_loaded_=form2_install_=true;form2_state_=-1;work_.form2_bytes+=asset_diagnostics_.read_bytes;return true;
 }
 bool SarielView::compose_form2(const SarielOpeningState &s)
 {
     if(defeated_) return false;
     if((s.phase!=100 && s.phase!=101) || s.pulse_r<0 || s.pulse_r>10 || s.pulse_b<0 || s.pulse_b>6 || camera.left<0 || camera.left>64) return false;
-    const auto *asset=data_+form2_offset,*native=asset+dword(asset+24);
+    const auto *asset=data_,*native=asset+dword(asset+24);
     const int state=(s.pulse_r*7+s.pulse_b)*4+int(s.flash)+(video_bomb_inverted() ? 2 : 0);
     const auto *solid=asset+dword(asset+36)+state*32;
     for(int i=0;i<16;++i) colors_[i]=word(solid+i*2);
@@ -1288,7 +1311,7 @@ bool SarielView::defeat(const SarielOpeningState &s)
        s.phase!=101 || !s.checkpoint || s.health.hp!=0) return false;
     music_stop(); // before any setup; source stops SHUGEN on the lethal update
     video_bomb_reset();camera.snap_center();
-    const auto *asset=data_+form2_offset,*palette=asset+dword(asset+52);
+    const auto *asset=data_,*palette=asset+dword(asset+52);
     const unsigned count=dword(asset+56);
     // State0 already contains the clean GRP palette with pulse6 black. Keep
     // it FIXED throughout the movie: native main-engine brightness owns fading.
