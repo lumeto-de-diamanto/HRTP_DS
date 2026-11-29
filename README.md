@@ -41,19 +41,16 @@ that target extracts its required game data before invoking the audio builder.
 
 ## Checks
 
-* `make test` — asset/font unit checks, gameplay/physics, source-pixel rendering,
-  HUD/results and lifecycle regressions, plus all 16 music tracks and SFX.
-* `make sanitize` — portable C++ harnesses under AddressSanitizer/UBSan, without
-  repeating Python checks. Fixed-address audio service/diagnostic/music models
-  remain normal-mode tests because their RAM mappings conflict with sanitizers.
-* `make check-release` — build both ROMs and verify headers, icon, linked assets,
-  exact NitroFS payloads and approved native-only audio. One disposable parallel
-  clean-asset build checks serial/incremental recovery here, not on every test
-  run; no host suite rerun.
+* `make test` — final-game gameplay/physics, controls, resource/error handling,
+  audio runtime behavior, and targeted kanji/Sariel intro regressions.
+* `make sanitize` — the portable behavior checks under AddressSanitizer/UBSan.
+  Fixed-address ARM7 service and music-adapter models run in normal mode only.
+* `make check-release` — build the gameplay ROM and verify its boot header,
+  executable/memory ranges, required resources and audio-container bounds.
 
 For focused host runs, append `TEST_SUITE=gameplay`, `graphics` or `audio` to
 `make test` or `make sanitize` (the default is `all`). `HOST_CXX` selects the host
-compiler. Host compilation units, executables and graphics fixtures are
+compiler. Host compilation units and executables are
 content-cached under `build/`; a changed source/header recompiles only affected
 units. Compiler/flag changes and corrupt objects invalidate reuse. Assertions
 still run every time: test results are never cached. `make clean` clears the cache.

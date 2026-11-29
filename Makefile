@@ -59,7 +59,7 @@ TEST_RUNNER = python3 -B tests/run.py --suite $(TEST_SUITE) --cxx "$(HOST_CXX)" 
 TEST_INPUTS = $(if $(filter gameplay,$(TEST_SUITE)),,native-soundtrack $(if $(filter all audio,$(TEST_SUITE)),native-sfx))
 
 # Three entry points; feature cases stay modular. Host builds/graphics fixtures
-# are content-cached, and sanitizer/release runs don't repeat the Python suite.
+# are content-cached, and sanitizer/release runs don't repeat the host suite.
 test: $(TEST_INPUTS)
 	$(TEST_RUNNER) test
 
@@ -67,7 +67,6 @@ sanitize: $(TEST_INPUTS)
 	UBSAN_OPTIONS=halt_on_error=1 $(TEST_RUNNER) sanitize
 
 check-release: all
-	$(MAKE) native-audio
 	python3 -B tests/run.py release
 
 native-audio: assets

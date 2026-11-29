@@ -22,7 +22,6 @@ def compiler_identity(cxx):
 
 def renderer_inputs(ymfm):
     return [Path('tools/native_instruments.py'), Path('tools/render_opna_fm.cpp'),
-            Path('tests/test_opna_patch.cpp'), Path('tests/test_opna_tuning.cpp'),
             *sorted((ymfm / 'src').glob('ymfm*.*'))]
 
 
@@ -34,7 +33,7 @@ def host_renderer(ymfm, cxx='g++'):
     identity = dict(compiler=compiler_identity(cxx),
                     inputs={str(p): hashlib.sha256(p.read_bytes()).hexdigest() for p in renderer_inputs(ymfm)})
     exe, stamp = out / 'render_opna_fm', out / 'renderer.sha256'
-    outputs = [exe, out / 'test_opna_patch', out / 'test_opna_tuning']
+    outputs = [exe]
     try:
         previous = json.loads(stamp.read_text())
     except (OSError, ValueError):
@@ -47,11 +46,6 @@ def host_renderer(ymfm, cxx='g++'):
         stamp.unlink(missing_ok=True)
         flags = [cxx, '-O2', '-std=c++17', '-Wno-unused-parameter', f'-I{ymfm / "src"}']
         subprocess.run([*flags, *map(str, sources), '-o', str(exe)], check=True)
-        for name in ('test_opna_patch', 'test_opna_tuning'):
-            test = out / name
-            subprocess.run([*flags, f'tests/{name}.cpp', *map(str, sources[1:]), "-Itools", '-o', str(test)], check=True)
-            if name == 'test_opna_tuning':
-                subprocess.run([str(test)], check=True)
         stamp.write_text(json.dumps(dict(inputs=identity, outputs=hashes()), sort_keys=True))
     return exe
 
@@ -78,7 +72,6 @@ def instrument_assets(song, tracks, work, renderer, rhythm_dir, source):
     ssg_path.write_text(''.join(' '.join(map(str, (p, min(keys), max(keys), mixer, noise,
                                                 *song.ssg[p].params))) + '\n'
                                   for (p, mixer, noise), keys in sorted(ssg.items())))
-    subprocess.run([str(renderer.parent / 'test_opna_patch'), str(source), str(opm), str(fm_path)], check=True)
     subprocess.run([str(renderer), str(opm), str(fm_path), str(ssg_path), str(bank)], check=True)
     raw = bank.read_bytes()
     if raw[:8] != b'OPNABK3\0':

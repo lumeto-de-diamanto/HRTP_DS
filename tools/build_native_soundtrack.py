@@ -20,8 +20,7 @@ def write_changed(path, data):
 
 
 def build(args):
-    # Keep the independent patch/tuning executables available even when all
-    # tracks are reused. Normal-mode audio tests execute them on every run.
+    # Build only the production instrument renderer, never test executables.
     host_renderer(args.ymfm, args.cxx)
     specs = json.loads(Path("audio/tracks.json").read_text())["tracks"]
     reports = []

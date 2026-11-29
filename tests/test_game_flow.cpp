@@ -1,0 +1,238 @@
+// Real game/controller/render code on a register model. No image/audio goldens.
+#include <nds.h>
+#include <algorithm>
+#include <cassert>
+#include <cstdio>
+#include <fstream>
+#include <iterator>
+#include <type_traits>
+#include <vector>
+#include "heap_probe.hpp"
+#include "music.hpp"
+#include "sound_effects.hpp"
+#include "mima_render.hpp"
+
+std::vector<int> test_effects;
+void mdrv2_se_play(int id) { test_effects.push_back(id); }
+void sfx_stop(int) {}
+void sfx_stop() {}
+static bool playing,paused;
+static NativeTrackId active_track=NATIVE_ST0;
+static unsigned music_origin;
+bool music_init() { return true; }
+bool music_prepare_track(NativeTrackId) { return true; }
+bool music_play_track(NativeTrackId track) {
+    if(!playing || track!=active_track) music_origin=test_vblank_count;
+    active_track=track;playing=true;paused=false;return true;
+}
+bool music_playback_tick(unsigned &tick) {
+    if(!playing || paused) return false;
+    tick=(test_vblank_count-music_origin)*100;return true;
+}
+void music_play_scene(int) { music_play_track(NATIVE_ST0); }
+void music_pause() { paused=true; }
+void music_resume() { paused=false; }
+void music_stop() { playing=paused=false; }
+void music_fade_out_nonblock() {}
+const char *music_error() { return ""; }
+
+#define HRTP_GAME_FLOW_TEST
+#include "../source/main.cpp"
+extern PlayerState player;
+extern bool invincible;
+#include "test_player_transitions.cpp"
+
+static void input_and_miss_flow()
+{
+    start_new_game();
+    const auto before=orb_get_state();const auto timer=stage_timer;
+    gameplay_tick(0,0);
+    assert(wait_for_shot && !frame && stage_timer==timer);
+    assert(orb_get_state().x_position==before.x_position && orb_get_state().y_position==before.y_position);
+    gameplay_tick(KEY_B,KEY_B);assert(!wait_for_shot && frame==1);
+    const auto frozen_frame=frame,frozen_timer=stage_timer;
+    const auto frozen_player=player_get_state();
+    test_vblank_hook=[](){test_keys_down=KEY_B;};
+    assert(!pause_menu_run());test_vblank_hook=nullptr;test_keys_down=0;
+    assert(frame==frozen_frame && stage_timer==frozen_timer);
+    assert(player_get_state().x_position==frozen_player.x_position);
+    lives=3;stage_timer=100;player_is_hit=true;invincible=false;
+    gameplay_tick(0,0);
+    assert(lives==2 && !player_is_hit && player_is_invincible() && stage_timer>=300);
+    stage_score=399999;score_extends.reset();lives=3;
+    assert(!score_extend_update());++stage_score;
+    assert(score_extend_update() && lives==4 && !score_extend_update());
+    stage_load(0,1,false,true);assert(stage_score==400000 && lives==4);
+    assert(stage_navigate(KEY_SELECT,KEY_RIGHT) && current_stage==2);
+    check_player_transitions();
+}
+
+static void visible_title_mask()
+{
+    if(test_bgs[g_bg_id_canvas].sy!=32) return;
+    const int x=test_bgs[g_bg_id_canvas].x;
+    bool window=false,mask=false;
+    for(int y=0;y<24;++y) for(int col=0;col<32;++col) {
+        const u16 pixel=*canvas_at(x+col,CANVAS_H+y);
+        window|=pixel==0;mask|=pixel!=0;
+    }
+    assert(window && mask);
+}
+
+static void intro_continuity()
+{
+    start_new_game();
+    static int holds,commits;
+    holds=commits=0;
+    test_bg_update_hook=[](){
+        if(test_bgs[g_bg_id_canvas].sy!=32) return;
+        // A completed mask must already contain a window onto scenery. This
+        // catches an intervening all-black frame without freezing glyph art.
+        visible_title_mask();++commits;
+    };
+    // Observe between clear/put operations too, not only the completed frame:
+    // preparing the NEXT glyph must never blank the CURRENT visible window.
+    test_dma_fill_hook=visible_title_mask;
+    test_vblank_hook=[](){
+        if(test_bgs[g_bg_id_canvas].sy==32) {
+            visible_title_mask();
+            assert(test_bgs[g_bg_id_background].visible);
+            assert(++holds<=48);
+        } else if(holds==48) {
+            // The black boss banner must hide scenery before retiring the
+            // last kanji mask, not flash a complete old background in between.
+            assert(!test_bgs[g_bg_id_background].visible);
+        }
+    };
+    stage_entrance_animate(15,true,true);
+    test_vblank_hook=nullptr;test_bg_update_hook=nullptr;test_dma_fill_hook=nullptr;
+    assert(holds==48 && commits>=6);
+    assert(REG_WININ==0x1919 && !g_canvas_target);
+    start_new_game();
+}
+
+static void sariel_hud_handoff()
+{
+    start_new_game();
+    const auto heap=test_heap_bytes,blocks=test_heap_count;
+    static int seen,hud_commits;
+    static u16 strip[256*UPPER_HUD_H];
+    seen=hud_commits=0;
+    test_oam_update_hook=[](){
+        if(seen<761 || (REG_WININ&0x0404)==0x0404) return;
+        assert(sariel_view.work().background_bytes>0 && test_bgs[3].visible);
+        assert(REG_WININ==0x1919 && REG_VCOUNT>=192 && REG_VCOUNT<263);
+        ++hud_commits;
+    };
+    test_vblank_hook=[](){
+        if(current_scene!=5 || current_stage!=4 || !playing || active_track!=NATIVE_TENSI) return;
+        assert(++seen<800 && !sariel.state().frame && !frame);
+        if(seen==761) {
+            std::copy(BG_BMP_RAM(CANVAS_BMP_BLOCK),BG_BMP_RAM(CANVAS_BMP_BLOCK)+256*UPPER_HUD_H,strip);
+            REG_VCOUNT=260;
+        } else if(seen>=762) {
+            assert((REG_WININ&0x0404)==0x0404 && !test_bgs[3].visible && !hud_commits);
+            // Targeted regression exception: keep the CURRENT intro strip
+            // intact until combat can publish; no saved frame/golden image.
+            assert(std::equal(std::begin(strip),std::end(strip),BG_BMP_RAM(CANVAS_BMP_BLOCK)));
+            if(seen==762) REG_VCOUNT=205;
+        }
+    };
+    stage_load(5,4);test_vblank_hook=nullptr;test_oam_update_hook=nullptr;
+    assert(seen==763 && hud_commits==1 && REG_WININ==0x1919);
+    assert(!sariel.state().checkpoint && sariel.state().health.hp>0);
+    stage_load(0,0);
+    assert(!g_canvas_target && test_heap_bytes==heap && test_heap_count==blocks);
+}
+
+static void boss_scene_lifetimes()
+{
+    start_new_game();const auto heap=test_heap_bytes,blocks=test_heap_count,objects=test_obj_count;
+    for(int scene:{0,1,2,3,4,5,6}) {
+        stage_load(scene,4);invincible=true;orb_set_position(10000,10000);
+        for(int tick=0;tick<3;++tick) gameplay_tick(0,0);
+        const auto f=frame,timer=stage_timer;
+        test_vblank_hook=[](){test_keys_down=KEY_B;};
+        assert(!pause_menu_run());test_vblank_hook=nullptr;test_keys_down=0;
+        assert(frame==f && stage_timer==timer);
+        stage_load(0,0);
+        assert(!g_canvas_target && test_heap_bytes==heap && test_heap_count==blocks && test_obj_count==objects);
+    }
+}
+
+template<class Boss> static void complete_controller()
+{
+    player_initialize();invincible=true;orb_set_position(10000,10000);shots_initialize();
+    Boss boss;boss.reset_full();bool done=false;
+    for(int tick=0;tick<30000 && !done;++tick) {
+        Pellets.init();boss.update(tick>500 && tick%100==0);
+        const auto &state=boss.state();
+        assert(state.health.hp>=0 && state.health.hp<=state.health.total);
+        if constexpr(std::is_same_v<Boss,SarielOpening>) {
+            if(state.checkpoint && state.phase==99) {assert(!state.health.hp);boss.start_form2();continue;}
+        }
+        if(state.checkpoint) {assert(!state.health.hp);done=true;}
+    }
+    assert(done);
+    const auto phase=boss.state().phase,frame=boss.state().frame,score=stage_score;
+    boss.update(true);
+    assert(!boss.state().health.hp && boss.state().phase==phase && boss.state().frame==frame && stage_score==score);
+}
+
+static void missile_behavior()
+{
+    player_initialize();invincible=true;MissilePool missiles;
+    for(int i=0;i<MISSILE_COUNT;++i) assert(missiles.add(100,100,0,0));
+    assert(!missiles.add(100,100,0,0) && missiles.alive_count()==MISSILE_COUNT);
+    missiles.reset();assert(!missiles.alive_count());
+    assert(missiles.add(100,100,0.25,-0.5));
+    for(unsigned tick=0;tick<4;++tick) {
+        assert(!missiles.update(tick));
+        assert(missiles.at(0).x==1600+int(tick+1)*4 && missiles.at(0).y==1600-int(tick+1)*8);
+    }
+    for(int dx:{-8,-7,23,24}) {
+        missiles.reset();invincible=false;
+        assert(missiles.add(player_get_state().x_position+dx,player_top,0,0));
+        assert(missiles.update(0)==(dx>-8 && dx<24));
+    }
+    invincible=true;
+}
+
+static void controller_progression()
+{
+    for(int difficulty=0;difficulty<4;++difficulty) {
+        rank=rank_t(difficulty);initialize_irand(600+difficulty);
+        complete_controller<MimaPhase1>();complete_controller<KikuriPhase1>();
+        complete_controller<YuugenMaganPhase1>();complete_controller<ElisPhase1>();
+        complete_controller<SarielOpening>();
+    }
+    rank=RANK_NORMAL;start_new_game();
+}
+
+static void rejected_assets_release_ownership()
+{
+    const auto heap=test_heap_bytes,blocks=test_heap_count,objects=test_obj_count;
+    MimaView view;
+    test_heap_fail_after=0;assert(!view.begin());test_heap_fail_after=-1;
+    assert(test_heap_bytes==heap && test_heap_count==blocks && test_obj_count==objects);
+    const char *path="nitro:/mima_art.bin";
+    std::ifstream input(path,std::ios::binary);
+    std::vector<char> asset((std::istreambuf_iterator<char>(input)),{});input.close();assert(!asset.empty());
+    auto write=[&](){std::ofstream output(path,std::ios::binary);output.write(asset.data(),asset.size());assert(output.good());};
+    const char magic=asset[0];asset[0]='?';write();assert(!view.begin());
+    asset[0]=magic;write();assert(view.begin());view.end();view.end();
+    assert(test_heap_bytes==heap && test_heap_count==blocks && test_obj_count==objects);
+}
+
+int main()
+{
+    video_init();text_layer_init();subscreen_init();tiles_init();
+    assert(player_render_init() && shots_render_init() && orb_render_init());
+    assert(item_render_init() && boss_render_init() && upper_hud_init());
+    initialize_irand(1234);rank=RANK_NORMAL;
+    input_and_miss_flow();intro_continuity();sariel_hud_handoff();
+    boss_scene_lifetimes();missile_behavior();controller_progression();rejected_assets_release_ownership();
+    assert(test_vram.before==0xDEADBEEF && test_vram.after==0xDEADBEEF);
+    assert(test_sub_vram.before==0xC0FFEE11 && test_sub_vram.after==0xC0FFEE11);
+    std::puts("Game flow: input/serve/miss/extend, full boss controllers, all boss resource handoffs, rejected assets, kanji continuity and Sariel HUD-strip regressions passed");
+}

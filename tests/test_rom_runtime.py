@@ -1,0 +1,116 @@
+"""Bootability, required resources and memory/format bounds of the final game ROM."""
+from pathlib import Path
+import json
+import re
+import struct
+import unittest
+
+from nds_files import nitro_files
+
+
+def crc16(data):
+    value = 0xffff
+    for byte in data:
+        value ^= byte
+        for _ in range(8):
+            value = (value >> 1) ^ (0xa001 if value & 1 else 0)
+    return value
+
+
+class RomRuntimeTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.rom = Path('hrtp_ds.nds').read_bytes()
+        cls.files = nitro_files(cls.rom)
+
+    def test_ds_boot_header_integrity_and_load_regions(self):
+        self.assertEqual(self.rom[0x12], 0)
+        self.assertEqual(self.rom[0x1f] & 4, 0)
+        self.assertEqual(struct.unpack_from('<I', self.rom, 0x84)[0], 0x4000)
+        arm9 = struct.unpack_from('<I', self.rom, 0x20)[0]
+        self.assertGreaterEqual(arm9, 0x4000)
+        self.assertLess(arm9, 0x8000)
+        self.assertEqual(arm9 % 0x200, 0)
+        for start, end, checksum in ((arm9, 0x8000, 0x6c), (0, 0x15e, 0x15e), (0xc0, 0x15c, 0x15c)):
+            self.assertEqual(crc16(self.rom[start:end]), struct.unpack_from('<H', self.rom, checksum)[0])
+        regions = []
+        for offset in (0x20, 0x30):
+            position, entry, address, size = struct.unpack_from('<4I', self.rom, offset)
+            self.assertGreater(size, 0)
+            self.assertLessEqual(position + size, len(self.rom))
+            self.assertTrue(0x02000000 <= address <= entry < address + size <= 0x02400000)
+            regions.append((address, address + size))
+        self.assertLessEqual(regions[0][1], regions[1][0])
+        banner = struct.unpack_from('<I', self.rom, 0x68)[0]
+        self.assertGreaterEqual(banner, 0x200)
+        self.assertEqual(len(self.rom[banner:banner + 0x840]), 0x840)
+        self.assertEqual(crc16(self.rom[banner + 0x20:banner + 0x840]), struct.unpack_from('<H', self.rom, banner + 2)[0])
+
+    def test_required_scenery_and_boss_resources_are_readable(self):
+        for name in [f'st{i}' for i in range(7)] + ['boss1', 'boss3']:
+            self.assertEqual(len(self.files[name + '.bin']), 320 * 192)
+        magic = {'mima_art': b'MIM1', 'kikuri_art': b'KIK1', 'yuugenmagan_art': b'YMG1',
+                 'elis_art': b'ELS4', 'sariel_art': b'SRA7', 'sariel_arena3': b'SA31',
+                 'sariel_indexed': b'SIQ2', 'sariel_arena4': b'SA41', 'sariel_effects': b'SFX1',
+                 'sariel_return': b'SR12', 'sariel_arena2_native': b'SN21',
+                 'sariel_form_change': b'SFC2', 'sariel_form2': b'SF22'}
+        for name, signature in magic.items():
+            with self.subTest(asset=name):
+                blob = self.files[name + '.bin']
+                self.assertGreater(len(blob), 16)
+                self.assertEqual(blob[:4], signature)
+        for name in ('konngara_intro', 'konngara_combat', 'konngara_slash', 'konngara_defeat'):
+            self.assertGreater(len(self.files[name + '.bin']), 16)
+
+    def test_music_and_sfx_format_and_sample_bounds(self):
+        tracks = json.loads(Path('audio/tracks.json').read_text())['tracks']
+        expected = {f'audio/native/{t["id"]}.nsq' for t in tracks if t.get('playable', True)}
+        self.assertEqual({name for name in self.files if name.endswith('.nsq')}, expected)
+        for name in expected:
+            blob = self.files[name]
+            h = struct.unpack_from('<8s14I', blob)
+            self.assertEqual(h[0:3], (b'HRNSQ01\0', 1, len(blob)))
+            self.assertTrue(0 < len(blob) < 1024 * 1024)
+            self.assertTrue(h[3] > 0 and h[4] == 15 and h[10] > 0)
+            self.assertLessEqual(h[6] + h[3] * 64, len(blob))
+            self.assertLessEqual(h[7] + h[4] * 32, len(blob))
+            self.assertLessEqual(h[8] + h[5] * 16, len(blob))
+            self.assertLessEqual(h[14] + 288, len(blob))
+            for i in range(h[3]):
+                offset, size, loop_start, loop_end, c5, flags = struct.unpack_from('<6I', blob, h[6] + i * 64)
+                self.assertTrue(offset >= h[9] and size >= 16 and offset + size <= len(blob))
+                self.assertEqual((offset | size) % 4, 0)
+                self.assertGreater(c5, 0)
+                if flags:
+                    self.assertTrue(0 <= loop_start < loop_end <= size)
+            for i in range(h[4]):
+                _, slot, first, count, loop, _, _, _ = struct.unpack_from('<8I', blob, h[7] + i * 32)
+                self.assertEqual(slot, i)
+                self.assertLessEqual(first + count, h[5])
+                self.assertTrue(loop == 0xffffffff or loop < count)
+        bank = self.files['audio/sfx.bin']
+        magic, version, size, count, table, period, gain = struct.unpack_from('<8s6I', bank)
+        self.assertEqual((magic, version, size, count), (b'HRNSFX1\0', 1, len(bank), 17))
+        self.assertTrue(0 < period <= 65535 and gain <= 65535 and len(bank) < 1024 * 1024)
+        self.assertLessEqual(table + count * 8, len(bank))
+        for i in range(count):
+            offset, length = struct.unpack_from('<II', bank, table + i * 8)
+            self.assertTrue(offset >= table + count * 8 and length >= 16 and offset + length <= len(bank))
+            self.assertEqual((offset | length) % 4, 0)
+
+    def test_boss_and_resident_audio_fit_actual_ds_heap(self):
+        link = Path('build/arm9.map').read_text()
+        def address(symbol):
+            match = re.search(r'0x([0-9a-fA-F]+)\s+' + re.escape(symbol) + r'\s*=', link)
+            self.assertIsNotNone(match, symbol)
+            return int(match[1], 16)
+        available = address('__eheap_end') - address('__end__')
+        largest_song = max(len(blob) for name, blob in self.files.items() if name.endswith('.nsq'))
+        required = sum(len(self.files[name + '.bin']) for name in (
+            'sariel_art', 'sariel_indexed', 'sariel_effects', 'sariel_return'))
+        required += 262144 + len(self.files['audio/sfx.bin']) + largest_song + 65536
+        self.assertLess(required, available)
+
+
+if __name__ == '__main__':
+    unittest.main()
