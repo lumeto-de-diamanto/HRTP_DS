@@ -2,9 +2,6 @@
 #include <stdlib.h>
 #include <time.h>
 #include <string.h>
-#ifndef HRTP_GAME_FLOW_TEST
-#include <filesystem.h>
-#endif
 #include <main/random.hpp>
 
 #include <nds.h>
@@ -21,6 +18,7 @@
 #include "palette_fx.hpp"
 #include "music.hpp"
 #include "sound_effects.hpp"
+#include "startup_filesystem.hpp"
 
 #include <main/player/player.hpp>
 #include <main/player/shot.hpp>
@@ -866,13 +864,7 @@ static bool stage_navigate(uint16_t held,uint16_t down)
 #ifndef HRTP_GAME_FLOW_TEST
 int main(int argc, char **argv)
 {
-    if (!nitroFSInit(NULL))
-    {
-        consoleDemoInit();
-        perror("NitroFS init error!");
-        while (1)
-            swiWaitForVBlank();
-    }
+    if (!startup_filesystem_init()) return 0;
 
     initialize_irand(time(NULL));
 

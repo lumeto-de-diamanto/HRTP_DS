@@ -31,8 +31,7 @@ To repeat a fully cold build in a disposable copy, `make clean assets-clean`
 removes both compiled outputs and extracted/converted assets, then `make` rebuilds
 them. These clean targets retain source dependencies and raw input files.
 
-The separate music test ROM can also be built first with `make native-audio`;
-that target extracts its required game data before invoking the audio builder.
+The separate music test ROM can also be built with `make native-audio`.
 
 ## Screenshots
 

@@ -28,7 +28,7 @@ HDI_DUMP_STAMP   := $(HDI_DUMP_DIR)/.stamp
 # Extraction creates multiple files at once. Explicit grouped targets let Make
 # find these inputs on the FIRST build and recover a deleted member safely
 # under -j. A stamp alone cannot describe an implicit rule's missing input.
-HDI_GRP_NAMES := $(addprefix ST,0 1 2 3 4 5 6) BOSS1 BOSS2 BOSS3 BOSS4 BOSS5 CLEAR3 BOSS7_D1 BOSS8_A1 $(addprefix BOSS8_D,1 2 3 4)
+HDI_GRP_NAMES := $(addprefix ST,0 1 2 3 4 5 6) BOSS1 BOSS2 BOSS3 BOSS4 BOSS5 CLEAR3 GAME_O BOSS7_D1 BOSS8_A1 $(addprefix BOSS8_D,1 2 3 4)
 HDI_FILES := $(PACKFILE) $(addprefix $(HDI_DUMP_DIR)/,$(addsuffix .GRP,$(HDI_GRP_NAMES))) $(HDI_DUMP_DIR)/BOSS8.GRZ
 HDI_FILES += $(addprefix $(HDI_DUMP_DIR)/,BOSS6_L.GRP BOSS6_H.GRP BOSS6_A1.GRP BOSS6_A2.GRP BOSS6_A3.GRP BOSS6_A4.GRP BOSS6_A5.GRP BOSS6_A6.GRP)
 HDI_FILES += $(addprefix $(HDI_DUMP_DIR)/,MDRV98.COM $(shell $(PYTHON) -c 'import json; print(" ".join(n for t in json.load(open("$(MUSIC_CATALOG)"))["tracks"] for n in [t["source"], *t.get("aliases", [])]))'))
@@ -92,6 +92,10 @@ assets: $(NITROFS_DIR)/sariel_indexed.bin $(NITROFS_DIR)/sariel_arena4.bin $(NIT
 assets: $(NITROFS_DIR)/sariel_form_change.bin
 assets: $(NITROFS_DIR)/sariel_form2.bin
 assets: $(SPRITES_DIR)/SarielLeaf.h
+assets: $(BACKGROUND_DIR)/NitroError.h
+
+$(BACKGROUND_DIR)/NitroError.h: $(HDI_DUMP_DIR)/GAME_O.GRP $(TOOLS_DIR)/nitro_error_to_h.py $(TOOLS_DIR)/grp_to_bin.py
+	$(PYTHON) $(TOOLS_DIR)/nitro_error_to_h.py $< $@
 
 $(SPRITES_DIR)/SarielLeaf.h: $(addprefix $(ASSETS_DIR)/sprites/,leaf_s.bmp leaf_l.bmp leaf_r.bmp) $(PACKFILE_DIR)/BOSS6GR4.GRC $(TOOLS_DIR)/sariel_leaves.py $(TOOLS_DIR)/mono_bmp_to_h.py
 	$(PYTHON) $(TOOLS_DIR)/sariel_leaves.py $(ASSETS_DIR)/sprites $(PACKFILE_DIR) $@

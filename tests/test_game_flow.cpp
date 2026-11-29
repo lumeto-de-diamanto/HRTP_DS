@@ -1,5 +1,6 @@
 // Real game/controller/render code on a register model. No image/audio goldens.
 #include <nds.h>
+#include <filesystem.h>
 #include <algorithm>
 #include <cassert>
 #include <cstdio>
@@ -41,6 +42,53 @@ const char *music_error() { return ""; }
 extern PlayerState player;
 extern bool invincible;
 #include "test_player_transitions.cpp"
+
+static void startup_filesystem_flow()
+{
+    const auto modes=test_video_mode_changes,attempts=test_nitrofs_attempts;
+    const auto ticks=test_vblank_count,heap=test_heap_attempts,objects=test_obj_attempts;
+    assert(startup_filesystem_init());
+    assert(test_nitrofs_attempts==attempts+1 && test_video_mode_changes==modes);
+    assert(test_vblank_count==ticks);
+
+    // No mounted resource directory and no available heap: the complete screen
+    // must still be visible, and only START may release the caller.
+    assert(std::rename("nitro:","nitro-unmounted")==0);
+    test_nitrofs_available=false;test_heap_fail_after=0;test_file_read_limit=0;
+    static size_t first_tick;
+    first_tick=test_vblank_count;
+    test_vblank_hook=[](){
+        const auto elapsed=test_vblank_count-first_tick;
+        assert(elapsed<=4);
+        assert(test_main_on_top && test_vram_a_mode==VRAM_A_MAIN_BG_0x06000000);
+        assert(test_vram_c_mode==VRAM_C_SUB_BG);
+        assert(test_bgs[2].type==BgType_Bmp16 && test_bgs[6].type==BgType_Bmp16);
+        assert(test_bgs[2].size==BgSize_B16_256x256 && test_bgs[6].size==BgSize_B16_256x256);
+        // Visible illustration and readable text through the final prompt;
+        // check occupied regions/bounds, never a reference bitmap or hash.
+        int artwork=0,text=0,prompt=0;
+        bool bottom_ink=false;
+        for(int y=0;y<192;++y) for(int x=0;x<256;++x) {
+            if(BG_BMP_RAM(0)[y*256+x]!=0x8000) {
+                ++artwork;bottom_ink|=y==191;
+                assert(x>=8 && x<248 && y>=8);
+            }
+            if(BG_BMP_RAM_SUB(0)[y*256+x]!=0x8000) {
+                ++text;prompt+=y>=152;
+                assert(x>=8 && x<248 && y>=8 && y<184);
+            }
+        }
+        assert(artwork && bottom_ink && text && prompt);
+        if(elapsed>=2) assert(!REG_MASTER_BRIGHT && !REG_MASTER_BRIGHT_SUB);
+        test_keys_down=elapsed==4 ? KEY_START : KEY_A|KEY_B|KEY_SELECT|KEY_X|KEY_Y;
+    };
+    assert(!startup_filesystem_init());
+    test_vblank_hook=nullptr;test_keys_down=0;
+    assert(test_vblank_count-first_tick==4 && test_nitrofs_attempts==attempts+2);
+    assert(test_heap_attempts==heap && test_obj_attempts==objects && test_file_read_limit==0);
+    test_file_read_limit=size_t(-1);test_heap_fail_after=-1;test_nitrofs_available=true;
+    assert(std::rename("nitro-unmounted","nitro:")==0);
+}
 
 static void input_and_miss_flow()
 {
@@ -226,6 +274,7 @@ static void rejected_assets_release_ownership()
 
 int main()
 {
+    startup_filesystem_flow();
     video_init();text_layer_init();subscreen_init();tiles_init();
     assert(player_render_init() && shots_render_init() && orb_render_init());
     assert(item_render_init() && boss_render_init() && upper_hud_init());

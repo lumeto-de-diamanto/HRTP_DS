@@ -63,7 +63,7 @@ inline constexpr u32 DCAP_SIZE(int n) {return (n&3u)<<20;}
 inline constexpr u32 DCAP_BANK(int n) {return (n&3u)<<16;}
 inline u16 REG_VCOUNT = 192;
 inline u16 REG_WIN0H{}, REG_WIN1H{}, REG_WIN0V{}, REG_WIN1V{}, REG_WININ{}, REG_WINOUT{};
-inline u16 REG_BLDCNT{},REG_BLDALPHA{};
+inline u16 REG_BLDCNT{},REG_BLDCNT_SUB{},REG_BLDALPHA{};
 // Unlike ordinary host memory, BLDY cannot be read by DS code. Tests inspect
 // the written latch explicitly; accidental renderer readback fails to compile.
 struct TestWriteOnlyRegister {
@@ -79,12 +79,17 @@ inline constexpr int BLEND_FADE_WHITE=2<<6,BLEND_SRC_BG3=1<<3,BLEND_SRC_BACKDROP
 inline constexpr int BLEND_FADE_BLACK=3<<6,BLEND_SRC_BG1=1<<1,BLEND_SRC_SPRITE=1<<4;
 struct TestBg { int type{}, size{}, map{}, tile{}, x{}, y{}, priority{}; int sx = 256, sy = 256; bool visible = true,wrap=false; };
 inline TestBg test_bgs[8];
-inline void videoSetMode(int) {}
-inline void videoSetModeSub(int) {}
+inline unsigned test_video_mode_changes=0;
+inline bool test_main_on_top=false;
+inline void lcdMainOnTop() {test_main_on_top=true;}
+inline void videoSetMode(int) {++test_video_mode_changes;}
+inline void videoSetModeSub(int) {++test_video_mode_changes;}
 inline void consoleDemoInit() { assert(false && "unexpected fatal game console"); }
 inline void vramSetPrimaryBanks(int, int, int, int) {}
 inline void vramSetBankE(int) {}
-inline void vramSetBankC(int) {}
+inline int test_vram_a_mode,test_vram_c_mode;
+inline void vramSetBankA(int mode) {test_vram_a_mode=mode;}
+inline void vramSetBankC(int mode) {test_vram_c_mode=mode;}
 inline int test_vram_d_mode;
 inline void vramSetBankD(int mode) { test_vram_d_mode = mode; }
 inline int bgInit(int id, int type, int size, int map, int tile) {
