@@ -32,6 +32,7 @@ HDI_GRP_NAMES := $(addprefix ST,0 1 2 3 4 5 6) BOSS1 BOSS2 BOSS3 BOSS4 BOSS5 CLE
 HDI_FILES := $(PACKFILE) $(addprefix $(HDI_DUMP_DIR)/,$(addsuffix .GRP,$(HDI_GRP_NAMES))) $(HDI_DUMP_DIR)/BOSS8.GRZ
 HDI_FILES += $(addprefix $(HDI_DUMP_DIR)/,BOSS6_L.GRP BOSS6_H.GRP BOSS6_A1.GRP BOSS6_A2.GRP BOSS6_A3.GRP BOSS6_A4.GRP BOSS6_A5.GRP BOSS6_A6.GRP)
 HDI_FILES += $(addprefix $(HDI_DUMP_DIR)/,MDRV98.COM $(shell $(PYTHON) -c 'import json; print(" ".join(n for t in json.load(open("$(MUSIC_CATALOG)"))["tracks"] for n in [t["source"], *t.get("aliases", [])]))'))
+HDI_FILES += $(HDI_DUMP_DIR)/TOUHOU.DAT
 PACKFILE_NAMES := MIKO.PTN MIKO_AC2.BOS MIKO_AC.BOS STG.PTN KUZI1.GRC KUZI2.GRC BOSS1.BOS BOSS1_2.BOS BOSS1_3.BOS BOSS3_1.BOS BOSS3_2.BOS BOSS8_1.BOS BOSS8_E1.BOS BOSS8_E2.BOS $(addprefix STAGE,$(addsuffix .DAT,$(SCENES)))
 PACKFILE_NAMES += BOSS3_M.PTN
 PACKFILE_NAMES += TAMASII.BOS TAMASII2.BOS TAMAYEN.PTN
@@ -93,6 +94,10 @@ assets: $(NITROFS_DIR)/sariel_form_change.bin
 assets: $(NITROFS_DIR)/sariel_form2.bin
 assets: $(SPRITES_DIR)/SarielLeaf.h
 assets: $(BACKGROUND_DIR)/NitroError.h
+assets: $(SPRITES_DIR)/StartupLogo.h
+
+$(SPRITES_DIR)/StartupLogo.h: $(HDI_DUMP_DIR)/TOUHOU.DAT $(TOOLS_DIR)/startup_logo_to_h.py
+	$(PYTHON) $(TOOLS_DIR)/startup_logo_to_h.py $< $@
 
 $(BACKGROUND_DIR)/NitroError.h: $(HDI_DUMP_DIR)/GAME_O.GRP $(TOOLS_DIR)/nitro_error_to_h.py $(TOOLS_DIR)/grp_to_bin.py
 	$(PYTHON) $(TOOLS_DIR)/nitro_error_to_h.py $< $@

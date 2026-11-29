@@ -89,6 +89,7 @@ inline void vramSetPrimaryBanks(int, int, int, int) {}
 inline void vramSetBankE(int) {}
 inline int test_vram_a_mode,test_vram_c_mode;
 inline void vramSetBankA(int mode) {test_vram_a_mode=mode;}
+inline void vramSetBankB(int) {}
 inline void vramSetBankC(int mode) {test_vram_c_mode=mode;}
 inline int test_vram_d_mode;
 inline void vramSetBankD(int mode) { test_vram_d_mode = mode; }
@@ -100,6 +101,7 @@ inline int bgInitHidden(int id, int type, int size, int map, int tile) { bgInit(
 inline int bgInitSub(int id,int type,int size,int map,int tile) { return bgInit(id+4,type,size,map,tile); }
 inline void bgWrapOn(int id) { test_bgs[id].wrap=true; }
 inline void bgSetPriority(int id, int priority) { test_bgs[id].priority = priority; }
+inline void bgSetMapBase(int id,int map) {test_bgs[id].map=map;}
 inline int bgGetPriority(int id) { return test_bgs[id].priority; }
 inline void bgSetScroll(int id, int x, int y) { test_bgs[id].x = x; test_bgs[id].y = y; }
 inline void bgSetScrollf(int id, int x, int y) { assert(x%256==0 && y%256==0);bgSetScroll(id,x/256,y/256); }

@@ -19,6 +19,7 @@
 #include "music.hpp"
 #include "sound_effects.hpp"
 #include "startup_filesystem.hpp"
+#include "startup_logo.hpp"
 
 #include <main/player/player.hpp>
 #include <main/player/shot.hpp>
@@ -870,6 +871,7 @@ int main(int argc, char **argv)
     if (!startup_filesystem_init()) return 0;
 
     initialize_irand(time(NULL));
+    startup_logo_play(unsigned(time(NULL)));
 
     video_init();
     // One OAM lifetime: stage/game resets reuse the renderer graphics caches.

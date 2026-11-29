@@ -86,11 +86,12 @@ still run every time: test results are never cached. `make clean` clears the cac
   * [x] Sariel
   * [x] Konngara
 * [ ] Other screens
-  * [ ] Start-up screen
+  * [x] Start-up screen
   * [ ] Title screen and menu
   * [x] Round results
   * [ ] Endings and credits
-  * [ ] Hero Scroll/score table/game over
+  * [ ] Score table/game over
+  * [ ] Game results
 * [ ] Miscellanea
   * [x] Icon
   * [ ] Smooth transitions (transitions to be added as scenes are added)

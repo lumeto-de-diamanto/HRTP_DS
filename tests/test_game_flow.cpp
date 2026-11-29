@@ -14,6 +14,7 @@
 #include "mima_render.hpp"
 #include "video.hpp"
 #include "canvas.hpp"
+#include "main/startup_logo.hpp"
 
 std::vector<int> test_effects;
 void mdrv2_se_play(int id) { test_effects.push_back(id); }
@@ -117,6 +118,111 @@ static void startup_filesystem_flow()
     assert(test_heap_attempts==heap && test_obj_attempts==objects && test_file_read_limit==0);
     test_file_read_limit=size_t(-1);test_heap_fail_after=-1;test_nitrofs_available=true;
     assert(std::rename("nitro-unmounted","nitro:")==0);
+}
+
+static void startup_logo_flow()
+{
+    const auto wrapped=StartupLogoAnimation::display_point({639,398},{3,2},true,true);
+    const auto backward=StartupLogoAnimation::display_point({3,2},{639,398},true,true);
+    const auto exact=StartupLogoAnimation::display_point({639,398},{3,2},false,true);
+    const auto halfway=StartupLogoAnimation::display_point({128,320},{120,328},true);
+    assert(wrapped.x==2 && wrapped.y==0 && backward.x==2 && backward.y==0);
+    assert(exact.x==6 && exact.y==4 && halfway.x==248 && halfway.y==648);
+    const auto heap=test_heap_attempts,objects=test_obj_attempts;
+    const auto random=irand_state();
+    const auto sounds=test_effects.size();
+    static size_t origin;
+    static int commits,last_page;
+    static bool full_brightness,left_edge,right_edge;
+    static bool partial_brightness;
+    static bool alpha_full,alpha_in,alpha_out,alpha_gone,text_seen;
+    static u16 first_logo_inks;
+    static u16 last_brightness;
+    origin=test_vblank_count;commits=0;last_page=-1;full_brightness=left_edge=right_edge=false;
+    partial_brightness=false;last_brightness=0;
+    alpha_full=alpha_in=alpha_out=alpha_gone=text_seen=false;first_logo_inks=0;
+    test_bg_update_hook=[](){
+        assert(REG_MASTER_BRIGHT_SUB==REG_MASTER_BRIGHT);
+        const auto *page=static_cast<const u16*>(bgGetGfxPtr(2));
+        bool ink=false;
+        for(int y=0;y<192;++y) for(int x=0;x<256;++x) if(page[y*256+x]) {
+            assert(y>=39 && y<153);
+            ink|=(page[y*256+x]&0x7fff)!=0;
+            if(page[y*256+x]&0x7fff) {left_edge|=x==0;right_edge|=x==255;}
+        }
+        if(!ink) return; // setup/cleanup publish black, not an animation step
+        assert(test_bgs[2].map==0 || test_bgs[2].map==8);
+        assert(test_vram_d_mode==VRAM_D_MAIN_BG_0x06040000);
+        assert(test_bgs[3].visible && test_bgs[3].type==BgType_Bmp8 && test_bgs[3].size==BgSize_B8_256x256);
+        assert(test_bgs[3].map==16+(test_bgs[2].map/8)*4);
+        assert(test_bgs[3].priority<test_bgs[2].priority);
+        assert(REG_BLDCNT==(BLEND_ALPHA|BLEND_SRC_BG3|BLEND_DST_BG2) && !REG_BLDCNT_SUB);
+        const int opacity=REG_BLDALPHA&31,background_weight=(REG_BLDALPHA>>8)&31;
+        assert(opacity<=16 && background_weight==16-opacity);
+        const auto *letters=static_cast<const u8*>(bgGetGfxPtr(3));
+        bool logo_ink=false;
+        u16 logo_inks=0;
+        for(int y=0;y<256;++y) for(int x=0;x<256;++x) if(letters[y*256+x]) {
+            assert(letters[y*256+x]<16 && y>=88 && y<104);
+            logo_ink=true;logo_inks|=u16(1)<<letters[y*256+x];
+        }
+        if(logo_ink && opacity>0 && !alpha_full) {
+            if(!first_logo_inks) first_logo_inks=logo_inks;
+            // Native alpha must reveal the SAME ink through the fade-in,
+            // not quietly combine the ramp with the old darkened cels.
+            assert(logo_inks==first_logo_inks);
+        }
+        if(logo_ink && opacity>0 && opacity<16 && !REG_MASTER_BRIGHT) {
+            if(alpha_full) alpha_out=true;else alpha_in=true;
+        }
+        text_seen|=logo_ink && opacity>0;
+        alpha_full|=logo_ink && opacity==16;
+        alpha_gone|=text_seen && opacity==0 && !REG_MASTER_BRIGHT;
+        assert(test_bgs[2].map!=last_page);last_page=test_bgs[2].map;
+        ++commits;assert(test_vblank_count-origin==size_t(commits));
+        assert(REG_VCOUNT>=192 && REG_VCOUNT<263);
+        assert(!BG_PALETTE_SUB[0]);
+        bool original_credit=false,port_credit=false;
+        for(int y=0;y<192;++y) for(int x=0;x<256;++x) if(BG_BMP_RAM_SUB(0)[y*256+x]) {
+            assert(x>=8 && x<248 && y>=28 && y<164);
+            original_credit|=y<96;port_credit|=y>=96;
+        }
+        assert(original_credit && port_credit);
+        full_brightness|=REG_MASTER_BRIGHT==0;
+        partial_brightness|=(REG_MASTER_BRIGHT&31)>0 && (REG_MASTER_BRIGHT&31)<16;
+        last_brightness=REG_MASTER_BRIGHT;
+    };
+    startup_logo_play(1234);
+    test_bg_update_hook=nullptr;
+    assert(commits==462 && test_vblank_count-origin==462 && full_brightness && left_edge && right_edge);
+    assert(partial_brightness && last_brightness==((2<<14)|16));
+    assert(alpha_in && alpha_full && alpha_out && alpha_gone);
+    assert(!REG_MASTER_BRIGHT && !REG_MASTER_BRIGHT_SUB);
+    assert(!REG_BLDCNT && !REG_BLDALPHA && !test_bgs[3].visible);
+    for(int page:{0,8}) for(int i=0;i<256*256;++i) assert(!BG_BMP_RAM(page)[i]);
+    for(int i=0;i<256*256;++i) assert(!BG_BMP_RAM_SUB(0)[i]);
+    for(int i=0;i<128*1024/2;++i) assert(!BG_BMP_RAM(16)[i]);
+    for(unsigned button:{KEY_A,KEY_B,KEY_X,KEY_Y,KEY_START,KEY_SELECT,KEY_L,KEY_R,
+                         KEY_UP,KEY_DOWN,KEY_LEFT,KEY_RIGHT}) {
+        origin=test_vblank_count;commits=0;
+        test_bg_update_hook=[](){
+            const auto *page=static_cast<const u16*>(bgGetGfxPtr(2));
+            for(int i=0;i<256*192;++i) if(page[i]&0x7fff) {++commits;break;}
+        };
+        static unsigned skip_button;skip_button=button;
+        test_vblank_hook=[](){
+            assert(REG_MASTER_BRIGHT_SUB==REG_MASTER_BRIGHT);
+            test_keys_held=test_vblank_count-origin<5 ? skip_button : 0;
+        };
+        startup_logo_play(1234);test_vblank_hook=nullptr;test_bg_update_hook=nullptr;
+        assert(test_vblank_count-origin==5 && !test_keys_held && commits==1);
+        assert(!REG_BLDCNT && !REG_BLDALPHA && !test_bgs[3].visible);
+    }
+    const auto after_random=irand_state();
+    assert(test_heap_attempts==heap && test_obj_attempts==objects);
+    assert(!std::memcmp(&random,&after_random,sizeof(random)));
+    assert(test_effects.size()==sounds);
+    std::puts("Startup: timed silent ZUN Soft sequence, full-width double-buffered animation/native fades, bottom credits, all-button skip/release, cleanup and no heap/OAM/game RNG changes passed");
 }
 
 static void input_and_miss_flow()
@@ -367,6 +473,7 @@ static void rejected_assets_release_ownership()
 int main()
 {
     startup_filesystem_flow();
+    startup_logo_flow();
     video_init();text_layer_init();subscreen_init();tiles_init();
     assert(player_render_init() && shots_render_init() && orb_render_init());
     assert(item_render_init() && boss_render_init() && upper_hud_init());
