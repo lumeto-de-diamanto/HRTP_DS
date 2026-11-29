@@ -1,6 +1,7 @@
 // Included after the real main.cpp statics: normal Stage19->20 handoff, not a
 // parallel practice loop, with all gameplay frozen during the blocking intro.
 namespace {int sariel_intro_seen,sariel_intro_start;unsigned sariel_intro_frame;size_t sariel_intro_objects;}
+namespace {u16 sariel_intro_strip[256*UPPER_HUD_H];int sariel_intro_hud_commits;}
 namespace {unsigned sariel_change_frame,sariel_change_timer;int sariel_change_lives,sariel_change_bombs,sariel_change_holds;}
 static void sariel_form2_hud_check(int displayed)
 {
@@ -80,17 +81,39 @@ void test_sariel_stage20()
     const auto blocks=test_heap_count,bytes=test_heap_bytes,objects=test_obj_attempts,count=test_obj_count,used=test_obj_used;
     stage_score=32100;lives=6;rem_bombs=4;const int starts=test_sariel_music_starts;
     sariel_intro_frame=frame;sariel_intro_seen=0;sariel_intro_objects=objects+1;sariel_intro_start=starts;
+    sariel_intro_hud_commits=0;
+    test_oam_update_hook=[]() {
+        if(sariel_intro_seen<761) return;
+        if((REG_WININ&0x0404)==0x0404) return; // opaque intro still owns both HUD windows
+        // Restoring normal windows excludes BG2. The first complete combat
+        // background, not a hidden/stale regular scene, must already be there.
+        assert(sariel_view.work().background_bytes>0 && test_bgs[3].visible);
+        assert(test_bgs[3].type==BgType_Bmp8 && REG_WININ==0x1919);
+        assert(REG_VCOUNT>=192 && REG_VCOUNT<263);
+        assert(bgGetPriority(0)==0 && test_objs[OAM_SLOT_HUD_LIVES].priority==0);
+        ++sariel_intro_hud_commits;
+    };
     test_vblank_hook=[]() {
         if(current_scene!=5 || current_stage!=4 || test_sariel_music_starts==sariel_intro_start) return;
         ++sariel_intro_seen;assert(sariel_intro_seen<800 && stage_score==32100 && lives==6 && rem_bombs==4 && frame==sariel_intro_frame);
         assert(stage_timer==6000 && sariel.state().frame==0 && sariel.state().health.hp==18 && !sariel.state().hp_displayed);
         assert(test_obj_attempts==sariel_intro_objects);
+        if(sariel_intro_seen==761) {
+            std::copy(BG_BMP_RAM(CANVAS_BMP_BLOCK),BG_BMP_RAM(CANVAS_BMP_BLOCK)+256*UPPER_HUD_H,sariel_intro_strip);
+            REG_VCOUNT=260; // last intro hold returns late; preparation can cross visible scanout
+        } else if(sariel_intro_seen>=762) {
+            assert((REG_WININ&0x0404)==0x0404 && bgGetPriority(0)==1);
+            assert(!test_bgs[3].visible && !sariel_intro_hud_commits);
+            assert(std::equal(std::begin(sariel_intro_strip),std::end(sariel_intro_strip),BG_BMP_RAM(CANVAS_BMP_BLOCK)));
+            if(sariel_intro_seen==762) REG_VCOUNT=205; // reject one late combat commit without exposing the strip
+        }
     };
     // Enter through the same load called after Stage19's clear; source entrance
     // tests separately cover normal stage bonus credit before this handoff.
     initialize_irand(2);while(true) {const auto state=irand_state();if(irand()%6+1==3) {irand_restore(state);break;}}
-    video_stage_fade_out();stage_load(5,4,false,true);test_vblank_hook=nullptr;
-    assert(sariel_intro_seen>700 && sariel_intro_seen<800 && test_sariel_music_starts==starts+1 && stage_score==32100 && !wait_for_shot);
+    video_stage_fade_out();stage_load(5,4,false,true);test_vblank_hook=nullptr;test_oam_update_hook=nullptr;
+    assert(sariel_intro_seen==763 && sariel_intro_hud_commits==1 && REG_WININ==0x1919);
+    assert(test_sariel_music_starts==starts+1 && stage_score==32100 && !wait_for_shot);
     assert(test_bgs[3].type==BgType_Bmp8 && test_bgs[3].size==BgSize_B8_512x256 && test_bgs[3].wrap && stage_has_sariel(current_scene,current_stage));
     const auto allocations=test_heap_attempts;
     assert(test_obj_count==count+1 && test_obj_used==used+1024);

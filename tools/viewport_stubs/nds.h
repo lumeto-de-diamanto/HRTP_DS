@@ -176,7 +176,8 @@ inline void oamSet(OamState *, int slot, int x, int y, int priority, int palette
 inline void oamSetHidden(OamState *, int slot, bool hidden) { ++test_oam_changes; test_objs[slot].hidden = hidden; }
 inline void oamSetPriority(OamState *, int slot, int priority) { ++test_oam_changes; test_objs[slot].priority = priority; }
 inline void oamSetXY(OamState *, int slot, int x, int y) { ++test_oam_changes; test_objs[slot].x=x; test_objs[slot].y=y; }
-inline void oamUpdate(OamState *) {}
+inline void (*test_oam_update_hook)() = nullptr;
+inline void oamUpdate(OamState *) { if(test_oam_update_hook) test_oam_update_hook(); }
 inline void oamEnable(OamState *) {}
 inline void oamDisable(OamState *) {}
 inline void (*test_vblank_hook)() = nullptr;

@@ -214,7 +214,7 @@ bool SarielView::begin()
     for(unsigned i=0;i<65536;++i) memory_[i]=BG_BMP_RAM(4)[i];
     for(int i=0;i<256;++i) saved_palette_[i]=BG_PALETTE[i];
     for(int i=0;i<144;++i) saved_obj_[i]=SPRITE_PALETTE[112+i];
-    active_=intro_=true;buffered_=pending_=intro_revealed_=form2_=form2_loaded_=form2_install_=form_change_hud_=false;form2_state_=-1;work_={};work_.effects_preload_bytes=sizeof(effects_);work_.return_preload_bytes=sizeof(return_);returned_=false;
+    active_=intro_=true;buffered_=pending_=intro_revealed_=intro_handoff_=form2_=form2_loaded_=form2_install_=form_change_hud_=false;form2_state_=-1;work_={};work_.effects_preload_bytes=sizeof(effects_);work_.return_preload_bytes=sizeof(return_);returned_=false;
     defeated_=defeat_owned_=false;
     camera_=-1;bg_state_=-1;pending_bg_=0;shield_=dress_=last_shield_=last_dress_=0;last_flash_=pending_flash_=0;
     intro_camera_=phase_=line_=diagonal_=inversion_=-1;brightness_=0;
@@ -294,6 +294,16 @@ bool SarielView::compose(const SarielIntroFrame &f)
         (f.phase>=SarielIntroFrame::Flash && phase_>=SarielIntroFrame::Flash && inversion_==f.inversion)))) intro_full(f);
     intro_camera_=camera.left;phase_=f.phase;line_=f.line;diagonal_=f.diagonal;inversion_=f.inversion;brightness_=f.brightness;
     intro_=pending_=true;return true;
+}
+bool SarielView::prepare_combat()
+{
+    if(!active_ || !intro_ || pending_ || phase_!=SarielIntroFrame::Complete || buffered_) return false;
+    // Do not expose BG3 (still hidden) by restoring the HUD windows here.
+    // Nest a view-owned foreground lease under entrance_play's temporary one.
+    // Starting the existing RAM canvas also keeps visible intro VRAM intact
+    // while render_frame clears/composes and loads the first combat caches.
+    if(!canvas_buffer_begin(memory_+65536)) return false;
+    buffered_=true;video_canvas_foreground_begin();intro_handoff_=true;return true;
 }
 bool SarielView::compose(const SarielOpeningState &s)
 {
@@ -996,6 +1006,11 @@ bool SarielView::present(int death_shake)
     // A2's whole-pixel particles can be widely separated too. Reuse the same
     // bounded sparse runs as A3/A4 instead of uploading their transparent gaps.
     const bool shown=canvas_buffer_present(true,pending_arena_>=1);publish_background();publish_gust();
+    if(shown && intro_handoff_) {
+        // Only this complete VBlank commit can remove the opaque intro from
+        // the upper strip: indexed scenery and prepared HUD/OAM now agree.
+        video_canvas_foreground_end();intro_handoff_=false;
+    }
     last_flash_=pending_flash_;pending_=false;return shown;
 }
 bool sariel_form_change_asset_valid(const void *data,size_t size)
@@ -1315,6 +1330,7 @@ bool SarielView::defeat(const SarielOpeningState &s)
 }
 void SarielView::end()
 {
+    if(intro_handoff_) {video_canvas_foreground_end();intro_handoff_=false;}
     restore_form_change_hud(); // also recover exactly after a failed/aborted transition
     if(defeat_owned_) {
         REG_WININ=defeat_window_;
@@ -1341,5 +1357,5 @@ bool sariel_entrance_play(SarielView &view)
         if(!view.compose(f)) return false;
         do {swiWaitForVBlank();} while(!view.present());
     }
-    return true;
+    return view.prepare_combat();
 }

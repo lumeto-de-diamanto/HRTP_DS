@@ -82,7 +82,7 @@ class SarielView {
     int a2_shield_puts_=0,a2_dress_puts_=0,a2_wand_=0;
     int shield_=0,dress_=0,last_shield_=0,last_dress_=0,camera_=-1,bg_state_=0,pending_bg_=0,last_flash_=0,pending_flash_=0;
     int intro_camera_=-1,phase_=-1,line_=-1,diagonal_=-1,inversion_=-1,brightness_=0;
-    bool active_=false,pending_=false,intro_=true,buffered_=false,intro_revealed_=false;
+    bool active_=false,pending_=false,intro_=true,buffered_=false,intro_revealed_=false,intro_handoff_=false;
     bool form2_=false;
     bool form2_loaded_=false,form2_install_=false;
     int form2_state_=-1,form2_pending_state_=0;
@@ -134,6 +134,9 @@ public:
     ~SarielView() {end();}
     bool begin();
     bool compose(const SarielIntroFrame &frame);
+    // Keep the opaque intro/window lease through preparation of the first
+    // buffered combat frame; present() releases it after installing scenery.
+    bool prepare_combat();
     bool compose(const SarielOpeningState &state);
     bool present(int death_shake=-1);
     bool form_change(const SarielOpeningState &state);

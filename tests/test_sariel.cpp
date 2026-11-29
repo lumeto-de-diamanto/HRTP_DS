@@ -390,7 +390,8 @@ void art_oracle()
 void intro_pacing_oracle()
 {
     const auto hook=test_vblank_hook;const auto before=test_vblank_count;
-    camera.snap_center();SarielView view;assert(view.begin());
+    camera.snap_center();const auto window=REG_WININ;SarielView view;assert(view.begin());
+    const auto allocations=test_heap_attempts,objects=test_obj_attempts;
     static int holds;holds=0;
     test_vblank_hook=[]() {
         ++holds;
@@ -400,9 +401,14 @@ void intro_pacing_oracle()
     };
     assert(sariel_entrance_play(view));test_vblank_hook=hook;
     assert(holds==761 && test_vblank_count-before==761);
-    assert(view.work().intro_pixels>0 && !g_canvas_target);
+    assert(view.work().intro_pixels>0 && g_canvas_target && (REG_WININ&0x0404)==0x0404);
+    assert(test_heap_attempts==allocations && test_obj_attempts==objects);
+    const std::vector<u16> intro(BG_BMP_RAM(CANVAS_BMP_BLOCK),BG_BMP_RAM(CANVAS_BMP_BLOCK)+256*192);
+    REG_VCOUNT=80;canvas_begin_frame();
+    assert(std::equal(intro.begin(),intro.end(),BG_BMP_RAM(CANVAS_BMP_BLOCK)));
     view.end();REG_VCOUNT=192;
-    std::puts("Sariel intro pacing:761 source holds with deliberately late VBlank returns, one early opaque reveal, unchanged scroll/diagonal/flash timeline and no duplicate waits passed");
+    assert(!g_canvas_target && REG_WININ==window && bgGetPriority(0)==0);
+    std::puts("Sariel intro pacing:761 source holds with deliberately late VBlank returns, one early opaque reveal, unchanged timeline, retained intro/window lease through preparation, no extra allocations and aborted-handoff cleanup passed");
 }
 }
 void test_sariel()
