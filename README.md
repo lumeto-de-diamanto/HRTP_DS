@@ -15,9 +15,8 @@ Requirements:
   [(instructions)](https://wonderful.asie.pl/wiki/doku.php?id=getting_started)
 * BlocksDS [(instructions)](https://blocksds.skylyrac.net/docs/setup/)
 * An .hdi image containing HRtP, placed into `assets/th01.hdi`
-* PC-98 drum samples in `assets/` as .wav files
- * Supply exactly one each of `2608_bd.wav`, `2608_sd.wav`, `2608_top.wav`,
-  `2608_hh.wav`, `2608_tom.wav`, and `2608_rim.wav` (case-insensitive filenames).
+* PC-98 drum samples in `assets/` as .wav files (`2608_bd.wav`, `2608_sd.wav`, `2608_top.wav`,
+  `2608_hh.wav`, `2608_tom.wav`, and `2608_rim.wav`, case-insensitive).
 * A PC-98 font file, placed into `assets/font.bmp` (must be a 2048×2048, 1-bit PC-98 sheet)
 
 Once everything is set up, simply type:
