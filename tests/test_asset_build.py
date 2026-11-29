@@ -39,7 +39,7 @@ class AssetBuildTests(unittest.TestCase):
                     (root / 'assets' / name).symlink_to(ROOT / 'assets' / name)
                 output = self.make_assets(root, jobs)
                 self.assertEqual(output.count('ASSETS  extracting assets/hdi_dump/'), 1)
-                self.assertEqual(output.count('file(s) extracted to assets/hdi_dump'), 1)
+                self.assertEqual(output.count('file(s) extracted to '), 1)
                 before = self.snapshot(root)
                 for scene in range(8):
                     self.assertIn(f'assets/processed/stagedat/stagedat{scene}.h', before)
@@ -95,7 +95,8 @@ class AssetBuildTests(unittest.TestCase):
                 for path in ('nitrofs/st0.bin', 'assets/processed/backgrounds/boss1.h',
                               'nitrofs/sariel_form2.bin',
                               'assets/processed/sprites/SarielLeaf.h', 'assets/packfile/BOSS6GR4.GRC',
-                             'assets/packfile/STAGE0.DAT', 'assets/hdi_dump/BOSS8_D2.GRP',
+                              'assets/packfile/STAGE0.DAT', 'assets/hdi_dump/BOSS8_D2.GRP',
+                              'assets/hdi_dump/ST7.MDT', 'assets/hdi_dump/ZIPANGU.MDT',
                              'nitrofs/konngara_art.bin', 'nitrofs/konngara_combat.bin', 'nitrofs/konngara_slash.bin', 'assets/packfile/BOSS8_E1.BOS',
                               'assets/hdi_dump/BOSS8.GRZ', 'nitrofs/konngara_defeat.bin',
                                'assets/packfile/KUZI1.GRC', 'assets/processed/sprites/BombKuji.h',

@@ -8,10 +8,13 @@ import struct
 import sys
 import types
 import unittest
+import tempfile
 
 import build_native_audio as native
 from audio_mix import load_mix_profile
-from native_audio.approval import fingerprint
+from native_audio.approval import check_rhythm, fingerprint, rhythm_reference, validate_playback
+from import_opna_rhythm import DRUMS, load_rhythm
+from test_opna_rhythm import fixture as rhythm_fixture
 
 
 def selected_manifest():
@@ -149,6 +152,67 @@ class NativeCompilerTests(unittest.TestCase):
             modified = bytearray(blob); modified[offset] ^= 1
             self.assertNotEqual(fingerprint(modified), expected)
 
+    def test_input_aware_approval_accepts_replacement_but_rejects_corruption(self):
+        manifest = selected_manifest()
+        original = Path(manifest['sequence_path']).read_bytes()
+        with tempfile.TemporaryDirectory(dir='/tmp/opencode') as directory:
+            directory = Path(directory); rhythm_fixture(directory)
+            # Replace payloads/timers without deriving approvals from test output.
+            drums = load_rhythm(directory)
+            reference = rhythm_reference(directory)
+            blob = bytearray(original)
+            h = struct.unpack_from('<8s14I', blob)
+            events = [h[8]+i*16 for i in range(h[5])]
+            rhythm_notes = [p for p in events if blob[p+4] == native.NOTE and blob[p+5] >= 9]
+            self.assertTrue(rhythm_notes)
+            for index, sample in enumerate(manifest['samples']):
+                if not sample['name'].startswith('YM2608 '):
+                    continue
+                key = next(k for k, name in DRUMS if sample['name'] == f'YM2608 {name}')
+                drum = drums[key]
+                c5 = round(drum['rate'] * 2**((60-key)/12))//4*4
+                struct.pack_into('<6I32s6BH', blob, h[6]+index*64,
+                                 len(blob), len(drum['pcm']), 0, 0, c5, 0,
+                                 sample['name'].encode(), *([0]*6), 0)
+                blob.extend(drum['pcm'])
+                timer = int(16756991/(c5*2**((key-60)/12)) + 0.5)
+                for p in rhythm_notes:
+                    if struct.unpack_from('<I', blob, p+8)[0] & 65535 == index:
+                        struct.pack_into('<I', blob, p+8, index | timer << 16)
+            struct.pack_into('<I', blob, 12, len(blob))
+            replacement = dict(manifest, rhythm=dict(manifest['rhythm'], directory=str(directory)))
+            self.assertEqual(fingerprint(original, replaceable_rhythm=True),
+                             fingerprint(blob, replaceable_rhythm=True))
+            self.assertNotEqual(fingerprint(original), fingerprint(blob))
+            validate_playback(blob, replacement)
+            with self.assertRaisesRegex(ValueError, 'timer|descriptor|PCM'):
+                validate_playback(original, replacement)
+            event = rhythm_notes[0]
+            sample = struct.unpack_from('<I', blob, event+8)[0] & 65535
+            descriptor = h[6]+sample*64
+            pcm = struct.unpack_from('<I', blob, descriptor)[0]
+            # Cover all 60 descriptor bytes, not just its friendly name.
+            for offset in range(descriptor+4, descriptor+64):
+                with self.subTest(descriptor_byte=offset-descriptor):
+                    changed = bytearray(blob); changed[offset] ^= 1
+                    with self.assertRaises(ValueError):
+                        check_rhythm(changed, reference)
+            for offset in (pcm, event+6, event+8, event+10, event+5):
+                with self.subTest(rhythm_byte=offset):
+                    changed = bytearray(blob); changed[offset] ^= 1
+                    with self.assertRaises(ValueError):
+                        check_rhythm(changed, reference)
+            melodic = next(p for p in events if blob[p+4] == native.NOTE and blob[p+5] < 6)
+            ssg = next(p for p in events if blob[p+4] == native.NOTE and 6 <= blob[p+5] < 9)
+            def pcm_at(p):
+                index = struct.unpack_from('<I', blob, p+8)[0] & 65535
+                return struct.unpack_from('<I', blob, h[6]+index*64)[0]
+            for offset in (pcm_at(melodic), pcm_at(ssg), h[14]+286, melodic, event+12, 44):
+                with self.subTest(core_byte=offset):
+                    changed = bytearray(blob); changed[offset] ^= 1
+                    with self.assertRaisesRegex(ValueError, 'arrangement/FM/SSG/timing/gain'):
+                        validate_playback(changed, replacement)
+
     def test_portamento_is_opt_in_one_attack_with_explicit_diagnostic(self):
         diagnostic = []
         track = native.compile_channel(types.SimpleNamespace(id=0x80,
@@ -181,9 +245,7 @@ class NativeCompilerTests(unittest.TestCase):
 
     def check_onsets(self, manifest):
         blob = Path(manifest["sequence_path"]).read_bytes()
-        expected = json.loads(Path('native_audio/testdata/approved_soundtrack.json').read_text())['tracks'][manifest['track']]
-        self.assertEqual(manifest['source_sha256'], expected['source_sha256'])
-        self.assertEqual(fingerprint(blob), {k: v for k, v in expected.items() if k != 'source_sha256'})
+        validate_playback(blob, manifest)
 
     def test_complete_soundtrack_onsets(self):
         path = Path("build/native_soundtrack/manifest.json")

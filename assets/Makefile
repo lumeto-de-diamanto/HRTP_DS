@@ -20,6 +20,7 @@ GAME_HDI        := $(ASSETS_DIR)/th01.hdi
 PACKFILE        := $(HDI_DUMP_DIR)/東方靈異.伝
 
 PYTHON          := python3
+MUSIC_CATALOG   := $(TOOLS_DIR)/../audio/tracks.json
 
 PACKFILE_STAMP   := $(PACKFILE_DIR)/.stamp
 HDI_DUMP_STAMP   := $(HDI_DUMP_DIR)/.stamp
@@ -30,6 +31,7 @@ HDI_DUMP_STAMP   := $(HDI_DUMP_DIR)/.stamp
 HDI_GRP_NAMES := $(addprefix ST,0 1 2 3 4 5 6) BOSS1 BOSS2 BOSS3 BOSS4 BOSS5 CLEAR3 BOSS7_D1 BOSS8_A1 $(addprefix BOSS8_D,1 2 3 4)
 HDI_FILES := $(PACKFILE) $(addprefix $(HDI_DUMP_DIR)/,$(addsuffix .GRP,$(HDI_GRP_NAMES))) $(HDI_DUMP_DIR)/BOSS8.GRZ
 HDI_FILES += $(addprefix $(HDI_DUMP_DIR)/,BOSS6_L.GRP BOSS6_H.GRP BOSS6_A1.GRP BOSS6_A2.GRP BOSS6_A3.GRP BOSS6_A4.GRP BOSS6_A5.GRP BOSS6_A6.GRP)
+HDI_FILES += $(addprefix $(HDI_DUMP_DIR)/,MDRV98.COM $(shell $(PYTHON) -c 'import json; print(" ".join(n for t in json.load(open("$(MUSIC_CATALOG)"))["tracks"] for n in [t["source"], *t.get("aliases", [])]))'))
 PACKFILE_NAMES := MIKO.PTN MIKO_AC2.BOS MIKO_AC.BOS STG.PTN KUZI1.GRC KUZI2.GRC BOSS1.BOS BOSS1_2.BOS BOSS1_3.BOS BOSS3_1.BOS BOSS3_2.BOS BOSS8_1.BOS BOSS8_E1.BOS BOSS8_E2.BOS $(addprefix STAGE,$(addsuffix .DAT,$(SCENES)))
 PACKFILE_NAMES += BOSS3_M.PTN
 PACKFILE_NAMES += TAMASII.BOS TAMASII2.BOS TAMAYEN.PTN
@@ -204,10 +206,10 @@ $(PACKFILE_STAMP) $(PACKFILE_FILES) &: $(PACKFILE) $(TOOLS_DIR)/extract_pf.py $(
 	@for file in $(PACKFILE_FILES); do test -f "$$file" || exit 1; done
 	@touch $(PACKFILE_STAMP) $(PACKFILE_FILES)
 
-$(HDI_DUMP_STAMP) $(HDI_FILES) &: $(GAME_HDI) $(TOOLS_DIR)/hdi_extract.py $(HDI_EXTRACT_FORCE)
+$(HDI_DUMP_STAMP) $(HDI_FILES) &: $(GAME_HDI) $(TOOLS_DIR)/extract_game_assets.py $(TOOLS_DIR)/hdi_extract.py $(TOOLS_DIR)/extract_pf.py $(MUSIC_CATALOG) $(HDI_EXTRACT_FORCE)
 	@echo "  ASSETS  extracting $(GAME_HDI)"
 	@mkdir -p $(HDI_DUMP_DIR)
-	$(PYTHON) $(TOOLS_DIR)/hdi_extract.py "$(GAME_HDI)" -o $(HDI_DUMP_DIR)
+	$(PYTHON) $(TOOLS_DIR)/extract_game_assets.py "$(GAME_HDI)" $(HDI_DUMP_DIR) --music-catalog $(MUSIC_CATALOG) --require $(notdir $(filter-out $(PACKFILE),$(HDI_FILES)))
 	@for file in $(HDI_FILES); do test -f "$$file" || exit 1; done
 	@touch $(HDI_DUMP_STAMP) $(HDI_FILES)
 

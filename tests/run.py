@@ -224,7 +224,7 @@ def host_tests(args):
     if args.mode == 'test':
         names = ['test_test_runner'] if args.suite == 'all' else []
         if selected('graphics'):
-            names += ['test_font16x16', 'test_boss_assets',
+            names += ['test_game_asset_inputs', 'test_font16x16', 'test_boss_assets',
                       'test_radar_assets', 'test_vram_budget',
                       'test_viewport_assets', 'test_konngara_assets', 'test_konngara_art_assets', 'test_sariel_assets', 'test_sariel_form_change',
                       'test_kikuri_assets', 'test_yuugenmagan_assets', 'test_elis_assets']

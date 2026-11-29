@@ -6,7 +6,7 @@ from pathlib import Path
 import struct
 
 from audio_mix import load_mix_profile
-from native_audio.approval import fingerprint
+from native_audio.approval import validate_playback
 from nds_files import nitro_files
 
 
@@ -51,9 +51,7 @@ def check_release():
             raise ValueError(f'stale sequence: {name}')
         if game.get(f'audio/native/{name}.nsq') != blob or listening.get(f'{name}/song.nsq') != blob:
             raise ValueError(f'ROM contains missing/stale native data: {name}')
-        reference = approved['tracks'][name]
-        if fingerprint(blob) != {k: v for k, v in reference.items() if k != 'source_sha256'}:
-            raise ValueError(f'approved audible playback changed: {name}')
+        validate_playback(blob, track)
         h = struct.unpack_from('<8s14I', blob)
         if h[3] != len(track['samples']):
             raise ValueError('sample descriptor count mismatch')
