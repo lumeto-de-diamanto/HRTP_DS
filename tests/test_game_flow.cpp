@@ -10,6 +10,8 @@
 #include <vector>
 #include "heap_probe.hpp"
 #include "music.hpp"
+#include "title_tracks.hpp"
+#include "font16x16.hpp"
 #include "sound_effects.hpp"
 #include "mima_render.hpp"
 #include "video.hpp"
@@ -25,7 +27,11 @@ static NativeTrackId active_track=NATIVE_ST0;
 static unsigned music_origin;
 static bool model_music_heap;
 static void *music_heap;
+static bool title_track_trace=false,music_enabled_mock=true;
+static unsigned title_pause_calls,title_resume_calls;
+static std::vector<NativeTrackId> title_track_calls;
 bool music_init() { return true; }
+bool music_set_enabled(bool enabled) {music_enabled_mock=enabled;return true;}
 bool music_prepare_track(NativeTrackId track) {
     if(model_music_heap && (!music_heap || track!=active_track)) {
         test_heap_release(music_heap);music_heap=nullptr;
@@ -52,6 +58,7 @@ bool music_prepare_track(NativeTrackId track) {
     return true;
 }
 bool music_play_track(NativeTrackId track) {
+    if(title_track_trace) title_track_calls.push_back(track);
     if(!music_prepare_track(track)) return false;
     if(!playing || track!=active_track) music_origin=test_vblank_count;
     active_track=track;playing=true;paused=false;return true;
@@ -61,8 +68,8 @@ bool music_playback_tick(unsigned &tick) {
     tick=(test_vblank_count-music_origin)*100;return true;
 }
 void music_play_scene(int) { music_play_track(NATIVE_ST0); }
-void music_pause() { paused=true; }
-void music_resume() { paused=false; }
+void music_pause() { ++title_pause_calls;paused=true; }
+void music_resume() { ++title_resume_calls;paused=false; }
 void music_stop() { playing=paused=false; }
 void music_fade_out_nonblock() {}
 const char *music_error() { return ""; }
@@ -225,9 +232,335 @@ static void startup_logo_flow()
     std::puts("Startup: timed silent ZUN Soft sequence, full-width double-buffered animation/native fades, bottom credits, all-button skip/release, cleanup and no heap/OAM/game RNG changes passed");
 }
 
+struct TitlePress {
+    u16 keys;int x,y,white_x,white_y,white_width;
+    TitlePress(u16 key,int px=0,int py=0,int wx=-1,int wy=-1,int width=0)
+        :keys(key),x(px),y(py),white_x(wx),white_y(wy),white_width(width) {}
+};
+static unsigned title_transport_checks;
+static TitleAction title_script(std::initializer_list<TitlePress> keys,bool application=true,
+                                TitleSettings *settings=nullptr,bool continuation=false)
+{
+    static std::vector<TitlePress> input;
+    static size_t position;
+    input.clear();position=0;
+    for(auto press:keys) {
+        input.push_back(press);
+        if(press.keys&KEY_TOUCH) for(int frame=0;frame<6;++frame)
+            input.emplace_back(0,0,0,press.white_x,press.white_y,press.white_width);
+        input.emplace_back(0);
+    }
+    test_keys_down=test_keys_held=0;
+    test_vblank_hook=[](){
+        test_keys_down=test_keys_held=0;
+        if(test_bgs[2].map!=0 || REG_MASTER_BRIGHT || REG_MASTER_BRIGHT_SUB) return;
+        assert(position<input.size()+4); // fail a broken menu route, not an infinite input wait
+        if(position<input.size()) {
+            test_keys_down=test_keys_held=input[position].keys;
+            test_touch={u16(input[position].x),u16(input[position].y)};
+            if(!input[position].keys && input[position].white_x>=0) {
+                const auto &step=input[position];int white=0;
+                for(int y=step.white_y;y<step.white_y+16;++y)
+                    for(int x=step.white_x;x<step.white_x+step.white_width;++x)
+                        white+=BG_BMP_RAM_SUB(0)[y*256+x]==0xffff;
+                assert(white>0); // tap feedback must actually reach the visible row
+            }
+        }
+        // Main/options/music redraws must never erase original corner orbs
+        // or the ZUN notice, or add the removed text outside the box.
+        for(int top:{39,147}) for(int left:{35,211}) {
+            int ink=0;for(int y=top;y<top+9;++y) for(int x=left;x<left+9;++x)
+                ink+=(BG_BMP_RAM_SUB(0)[y*256+x]&0x7fff)!=0;
+            assert(ink);
+        }
+        int notice=0;for(int y=168;y<181;++y) for(int x=80;x<176;++x)
+            notice+=(BG_BMP_RAM_SUB(0)[y*256+x]&0x7fff)!=0;
+        assert(notice);
+        for(int y=0;y<27;++y) for(int x=0;x<256;++x) assert(BG_BMP_RAM_SUB(0)[y*256+x]==0x8000);
+        for(int y=182;y<192;++y) for(int x=0;x<256;++x) assert(BG_BMP_RAM_SUB(0)[y*256+x]==0x8000);
+        bool transports=true;
+        for(int i=0;i<3;++i) {
+            const auto box=TitleLayout::transport(i);
+            for(int x=box.x;x<box.x+box.w;++x)
+                transports&=BG_BMP_RAM_SUB(0)[box.y*256+x]==(0x8000|RGB15(19,4,4));
+        }
+        if(transports) {
+            ++title_transport_checks;
+            for(int i=0;i<3;++i) {
+                const auto box=TitleLayout::transport(i);
+                int left=256,right=-1,top=192,bottom=-1;
+                for(int y=box.y+1;y<box.y+box.h-1;++y) for(int x=box.x+1;x<box.x+box.w-1;++x)
+                    if(BG_BMP_RAM_SUB(0)[y*256+x]==0xffff) {
+                        left=std::min(left,x);right=std::max(right,x);top=std::min(top,y);bottom=std::max(bottom,y);
+                    }
+                assert(right>=left && bottom>=top);
+                if(i!=1) assert(right-left+1>5); // native full-width glyph, not the old tiny triangle
+                else {
+                    assert(std::abs(left+right-(box.x*2+box.w-1))<=1);
+                    assert(std::abs(top+bottom-(box.y*2+box.h-1))<=1);
+                }
+            }
+        }
+        ++position;
+    };
+    const auto result=application ? run_title_screen() : title_menu_run(*settings,continuation);
+    test_vblank_hook=nullptr;test_keys_down=test_keys_held=0;test_touch={};
+    return result;
+}
+
+static void title_controller_flow()
+{
+    TitleSettings settings;
+    TitleMenu menu(settings,false,NATIVE_TRACK_COUNT);
+    assert(menu.update({-1})==TitleAction::None && menu.selection==2);
+    assert(menu.update({0,0,false,true})==TitleAction::None && menu.selection==2);
+    menu.selection=0;menu.update({1});assert(menu.selection==2);
+    menu.update({-1});assert(menu.selection==0);
+    assert(menu.update({0,0,false,false,1})==TitleAction::None && menu.selection==0);
+    menu.selection=1;assert(menu.update({0,0,true})==TitleAction::None);
+    menu.selection=2;menu.update({0,0,true});assert(menu.page==TitlePage::Options);
+    menu.update({0,-1});assert(settings.rank==RANK_EASY);
+    menu.update({0,-1});assert(settings.rank==RANK_LUNATIC);
+    menu.update({1,-1});assert(!settings.music);
+    menu.update({1,-1});assert(settings.reserve_lives==2);
+    menu.update({0,-1});assert(settings.reserve_lives==6);
+    menu.update({1,0,true});assert(menu.page==TitlePage::Music);
+    menu.update({0,-1});assert(menu.track==NATIVE_TRACK_COUNT-1);
+    assert(menu.update({0,0,true})==TitleAction::PlayTrack);
+    assert(menu.update({0,0,true})==TitleAction::PauseTrack);
+    assert(menu.update({0,0,true})==TitleAction::ResumeTrack);
+    assert(menu.update({0,0,false,true})==TitleAction::MusicExit && menu.selection==3);
+    menu.update({0,0,false,true});assert(menu.page==TitlePage::Main && menu.selection==2);
+    TitleMenu continued(settings,true,NATIVE_TRACK_COUNT);
+    assert(continued.update({1,0,true})==TitleAction::Continue);
+    menu.page=TitlePage::Options;menu.selection=0;
+    menu.update({0,0,true});assert(settings.rank==RANK_EASY);
+    assert(TitleLayout::hit(TitlePage::Main,250,190)==-1);
+    for(TitlePage page:{TitlePage::Main,TitlePage::Options,TitlePage::Music})
+        for(int i=0;i<TitleLayout::count(page);++i) {
+            const auto box=TitleLayout::row(page,i);
+            assert(TitleLayout::hit(page,box.x+box.w/2,box.y+8)==i);
+        }
+    for(int i=0;i<3;++i) {
+        const auto box=TitleLayout::transport(i);
+        assert(TitleLayout::hit(TitlePage::Music,box.x,box.y)==5+i);
+    }
+    for(const auto &song:title_tracks::songs) for(unsigned i=0;i<song.length;++i)
+        assert(font16x16_find(song.jis[i]));
+}
+
+static void title_art_errors()
+{
+    TitleSettings settings;
+    const char *path="nitro:/title.bin";
+    std::ifstream input(path,std::ios::binary);
+    std::vector<char> asset((std::istreambuf_iterator<char>(input)),{});input.close();
+    constexpr size_t menu_palette=28+512+256*192;
+    assert(asset.size()>menu_palette+32);
+    auto write=[&](const std::vector<char> &data){
+        std::ofstream output(path,std::ios::binary);output.write(data.data(),data.size());assert(output.good());
+    };
+    const auto heap=test_heap_bytes,blocks=test_heap_count,objects=test_obj_count;
+    auto rejected=[&](){
+        assert(title_menu_run(settings,false)==TitleAction::Error && title_error()[0]);
+        assert(REG_MASTER_BRIGHT==((2<<14)|16) && REG_MASTER_BRIGHT_SUB==((2<<14)|16));
+        assert(test_heap_bytes==heap && test_heap_count==blocks && test_obj_count==objects);
+    };
+    assert(std::rename(path,"nitro:/title-hidden.bin")==0);rejected();
+    assert(std::rename("nitro:/title-hidden.bin",path)==0);
+    for(size_t length:{size_t(0),size_t(27),size_t(40),size_t(1000),menu_palette-1,asset.size()-1}) {
+        write(std::vector<char>(asset.begin(),asset.begin()+length));rejected();
+    }
+    for(size_t offset:{size_t(0),size_t(8),size_t(12),size_t(16),size_t(18),size_t(20),
+                      size_t(22),size_t(24),size_t(29),menu_palette+1,size_t(28+33*2)}) {
+        auto bad=asset;bad[offset]=char(0xff);write(bad);rejected();
+    }
+    auto trailing=asset;trailing.push_back(0);write(trailing);rejected();write(asset);
+}
+
+static void title_orb_flow()
+{
+    const char *path="nitro:/title.bin";
+    std::ifstream input(path,std::ios::binary);
+    std::vector<char> asset((std::istreambuf_iterator<char>(input)),{});input.close();
+    static unsigned elapsed,first_angle;
+    static u16 pixels[320*1024/2];
+    static size_t heap_attempts,obj_attempts,copy_bytes;
+    elapsed=0;
+    test_keys_down=test_keys_held=0;
+    test_vblank_hook=[](){
+        test_keys_down=test_keys_held=0;
+        if(REG_MASTER_BRIGHT || REG_MASTER_BRIGHT_SUB) return;
+        assert(test_bgs[2].type==BgType_Bmp8 && test_bgs[2].priority<test_bgs[3].priority);
+        const auto &orb=test_bgs[3];
+        assert(orb.visible && !orb.wrap && orb.size==BgSize_B8_512x512 && orb.map==4);
+        assert(orb.sx==780 && orb.sy==780 && orb.x==256 && orb.y==256 && orb.cx==128 && orb.cy==96);
+        assert(test_vram_d_mode==VRAM_D_MAIN_BG_0x06040000);
+        if(elapsed==0) {
+            first_angle=orb.angle;
+            std::memcpy(pixels,BG_BMP_RAM(0),sizeof(pixels));
+            heap_attempts=test_heap_attempts;obj_attempts=test_obj_attempts;copy_bytes=test_dma_copy_bytes;
+            const auto *lettering=reinterpret_cast<const u8 *>(BG_BMP_RAM(0));
+            int ink=0;
+            for(int i=0;i<256*192;++i) {
+                assert(lettering[i]==0 || lettering[i]==1 || lettering[i]==32);
+                ink+=lettering[i]==32;
+            }
+            assert(ink>0 && BG_PALETTE[0]==0 && BG_PALETTE[1]==0 && BG_PALETTE[32]==0x7fff);
+            assert(BG_PALETTE[33]==0 && BG_PALETTE[34]==4 && BG_PALETTE[35]==8 && BG_PALETTE[36]==14);
+            const auto *texture=reinterpret_cast<const u8 *>(BG_BMP_RAM(4));
+            for(int i=0;i<512*512;++i) assert(texture[i]>=33 && texture[i]<=36);
+            // The asset is no longer available. Rotation must remain fully
+            // functional for a complete turn without any more file reads.
+            FILE *out=std::fopen("nitro:/title.bin","wb");assert(out && !std::fclose(out));
+        } else if(elapsed<=720) {
+            // Only affine registers change: no texture rewrites, frame stream,
+            // heap cache, DMA uploads, or changes to resident OBJ leases.
+            assert(!std::memcmp(pixels,BG_BMP_RAM(0),sizeof(pixels)));
+            assert(test_heap_attempts==heap_attempts && test_obj_attempts==obj_attempts);
+            assert(test_dma_copy_bytes==copy_bytes);
+            if(elapsed==360) assert(orb.angle!=int(first_angle));
+            if(elapsed==720) assert(orb.angle==int(first_angle));
+        }
+        if(elapsed==721) test_keys_down=test_keys_held=KEY_B;
+        if(elapsed==723) test_keys_down=test_keys_held=KEY_A;
+        assert(++elapsed<730);
+    };
+    const auto random=irand_state();TitleSettings settings;
+    assert(title_menu_run(settings,false)==TitleAction::Start);
+    test_vblank_hook=nullptr;test_keys_down=test_keys_held=0;
+    const auto after=irand_state();assert(!std::memcmp(&random,&after,sizeof(random)));
+    assert(!test_bgs[3].visible);
+    std::ofstream output(path,std::ios::binary);output.write(asset.data(),asset.size());assert(output.good());
+}
+
+static void title_start_flow()
+{
+    assert(title_requested && !game_resources_ready && !continue_available);
+    const auto random=irand_state();
+    TitleSettings settings;
+    title_track_trace=true;title_track_calls.clear();
+    // Unavailable Continue is skipped; audition remains independent of BGM OFF.
+    assert(title_script({KEY_DOWN,KEY_A,KEY_RIGHT,KEY_DOWN,KEY_RIGHT,KEY_DOWN,KEY_RIGHT,
+        KEY_DOWN,KEY_A,KEY_LEFT,KEY_A,KEY_A,KEY_A,KEY_B,KEY_B,KEY_DOWN,KEY_A},false,&settings)==TitleAction::Start);
+    assert(settings.rank==RANK_HARD && !settings.music && settings.reserve_lives==4);
+    assert(std::find(title_track_calls.begin(),title_track_calls.end(),NATIVE_IRIS)!=title_track_calls.end());
+    assert(!music_enabled_mock && !playing);
+    const auto after_random=irand_state();assert(!std::memcmp(&random,&after_random,sizeof(random)));
+    assert(music_set_enabled(true));
+    title_track_trace=false;
+    assert(title_script({KEY_A})==TitleAction::Start);
+    assert(game_resources_ready && continue_available && current_scene==0 && current_stage==0);
+    assert(test_oam_init_calls==1 && !REG_MASTER_BRIGHT && !REG_MASTER_BRIGHT_SUB);
+}
+
+static void title_touch_flow()
+{
+    TitleSettings settings;title_track_trace=true;title_track_calls.clear();
+    const auto pauses=title_pause_calls,resumes=title_resume_calls;
+    const auto transport_checks=title_transport_checks;
+    assert(title_script({{KEY_TOUCH,120,95},{KEY_TOUCH,250,190},{KEY_TOUCH,120,115},
+        {KEY_TOUCH,170,55},{KEY_TOUCH,170,75},{KEY_TOUCH,170,95},{KEY_TOUCH,90,115},
+        {KEY_TOUCH,180,120},{KEY_TOUCH,100,92},{KEY_TOUCH,128,120},{KEY_TOUCH,128,120},
+        {KEY_TOUCH,76,120},{KEY_TOUCH,128,120},{KEY_TOUCH,76,120},{KEY_TOUCH,128,120},
+        {KEY_TOUCH,128,144},{KEY_TOUCH,90,135},{KEY_TOUCH,120,75}},false,&settings)==TitleAction::Start);
+    assert(settings.rank==RANK_HARD && !settings.music && settings.reserve_lives==4);
+    assert(title_pause_calls==pauses+1 && title_resume_calls==resumes+1);
+    assert(title_transport_checks>transport_checks);
+    assert(std::find(title_track_calls.begin(),title_track_calls.end(),NATIVE_ST7)!=title_track_calls.end());
+    assert(std::find(title_track_calls.begin(),title_track_calls.end(),NATIVE_IRIS)!=title_track_calls.end());
+    assert(!playing && !music_enabled_mock);title_track_trace=false;
+    assert(music_set_enabled(true));
+    // A held stylus generates one action, never a per-frame rank increment.
+    static unsigned frame;frame=0;
+    test_vblank_hook=[](){
+        if(REG_MASTER_BRIGHT || REG_MASTER_BRIGHT_SUB) return;
+        test_keys_down=0;test_keys_held=0;
+        if(frame==0) {test_keys_down=test_keys_held=KEY_TOUCH;test_touch={120,115};}
+        if(frame>=8 && frame<=12) {test_keys_held=KEY_TOUCH;test_touch={170,55};if(frame==8) test_keys_down=KEY_TOUCH;}
+        if(frame==14) test_keys_down=KEY_B;
+        if(frame==16) test_keys_down=KEY_DOWN;
+        if(frame==18) test_keys_down=KEY_A;
+        ++frame;assert(frame<24);
+    };
+    settings=TitleSettings{};
+    assert(title_menu_run(settings,false)==TitleAction::Start && settings.rank==RANK_HARD);
+    test_vblank_hook=nullptr;test_keys_down=test_keys_held=0;test_touch={};
+}
+
+static void title_tap_feedback()
+{
+    TitleSettings settings;
+    assert(title_script({{KEY_TOUCH,120,115,74,108,96}, // OPTION
+        {KEY_TOUCH,120,115,48,108,160}, // MUSIC TEST
+        {KEY_TOUCH,128,144,96,136,64}, // music BACK below the buttons
+        {KEY_TOUCH,128,135,96,128,64}, // centered option BACK
+        {KEY_TOUCH,120,75,82,68,80}},false,&settings)==TitleAction::Start);
+    assert(title_script({{KEY_TOUCH,120,95,58,88,128}},false,&settings,true)==TitleAction::Continue);
+    assert(font16x16_find(0x222a) && font16x16_find(0x222b));
+    assert(title_tracks::songs[11].id==NATIVE_KAMI2 && title_tracks::songs[11].suffix);
+}
+
+static void title_continue_handoffs()
+{
+    start_new_game();
+    const auto heap=test_heap_bytes,blocks=test_heap_count,objects=test_obj_count,used=test_obj_used;
+    for(int scene=0;scene<SCENES;++scene) for(int stage=0;stage<scene_stage_count(scene);++stage) {
+        stage_load(scene,stage);
+        assert(title_script({KEY_DOWN,KEY_A})==TitleAction::Continue);
+        assert(title_script({{KEY_TOUCH,120,95}})==TitleAction::Continue);
+        assert(current_scene==scene && current_stage==stage && !jigoku_cleared);
+        assert(!REG_MASTER_BRIGHT && !REG_MASTER_BRIGHT_SUB);
+        // Empty panel cells must be transparent after bitmap -> tile reuse.
+        for(int i=0;i<16;++i) assert(BG_TILE_RAM(0)[i]==0);
+        gameplay_tick(0,0);
+        assert(!REG_MASTER_BRIGHT && !REG_MASTER_BRIGHT_SUB);
+        stage_load(0,0);
+        assert(!g_canvas_target && test_heap_bytes==heap && test_heap_count==blocks);
+        assert(test_obj_count==objects && test_obj_used==used && test_oam_init_calls==1);
+    }
+    lives=0;rem_bombs=0;point_value=999;
+    assert(title_script({KEY_DOWN,KEY_DOWN,KEY_A,KEY_RIGHT,KEY_DOWN,KEY_RIGHT,
+        KEY_DOWN,KEY_RIGHT,KEY_B,KEY_UP,KEY_A})==TitleAction::Continue);
+    assert(rank==RANK_HARD && lives==4 && rem_bombs==2 && point_value==0);
+    assert(!title_settings.music && !music_enabled_mock);
+    title_settings=TitleSettings{};
+    assert(title_script({KEY_A})==TitleAction::Start);
+    assert(rank==RANK_NORMAL && lives==START_LIVES && rem_bombs==2 && music_enabled_mock);
+    assert(title_script({KEY_A})==TitleAction::Start);
+    assert(!g_canvas_target && test_heap_bytes==heap && test_heap_count==blocks);
+    assert(prepare_game_video());start_new_game();
+    // Reinitialize the atlas over dirty VRAM independently of the title owner.
+    dmaFillHalfWords(0x1234,BG_TILE_RAM(0),32);tiles_init();
+    for(int i=0;i<16;++i) assert(!BG_TILE_RAM(0)[i]);
+    start_new_game();
+    std::puts("Title: original alignment/artwork, skip-disabled navigation, touch options/play-pause, Japanese songs, every-stage Start/Continue and flat heap/OAM ownership passed");
+}
+
 static void input_and_miss_flow()
 {
     start_new_game();
+    static int modal,modal_frame;
+    for(modal=0;modal<4;++modal) {
+        modal_frame=0;
+        test_vblank_hook=[](){
+            ++modal_frame;test_keys_down=test_keys_held=0;
+            if(modal<2 && (modal_frame==2 || (modal==1 && modal_frame==23))) {
+                test_keys_down=test_keys_held=KEY_TOUCH;
+                test_touch={u16(modal==0 ? 100 : modal_frame==2 ? 164 : 180),80};
+            }
+            if(modal>=2) {
+                if(modal_frame==1) test_keys_held=KEY_TOUCH; // held input cannot auto-confirm
+                if(modal_frame==3) {
+                    test_keys_down=test_keys_held=KEY_TOUCH;test_touch={120,u16(modal==2 ? 88 : 104)};
+                }
+            }
+            assert(modal_frame<=24);
+        };
+        if(modal<2) assert(pause_menu_run()==(modal==1));
+        else assert(gameover_menu_run()==(modal==2));
+        test_vblank_hook=nullptr;test_keys_down=test_keys_held=0;test_touch={};
+    }
     const auto before=orb_get_state();const auto timer=stage_timer;
     gameplay_tick(0,0);
     assert(wait_for_shot && !frame && stage_timer==timer);
@@ -474,12 +807,11 @@ int main()
 {
     startup_filesystem_flow();
     startup_logo_flow();
-    video_init();text_layer_init();subscreen_init();tiles_init();
-    assert(player_render_init() && shots_render_init() && orb_render_init());
-    assert(item_render_init() && boss_render_init() && upper_hud_init());
+    title_controller_flow();title_art_errors();title_orb_flow();title_touch_flow();title_tap_feedback();title_start_flow();
     initialize_irand(1234);rank=RANK_NORMAL;
     input_and_miss_flow();intro_continuity();sariel_hud_handoff();
     boss_scene_lifetimes();sariel_form_change_lifetimes();missile_behavior();controller_progression();rejected_assets_release_ownership();
+    title_continue_handoffs();
     assert(test_vram.before==0xDEADBEEF && test_vram.after==0xDEADBEEF);
     assert(test_sub_vram.before==0xC0FFEE11 && test_sub_vram.after==0xC0FFEE11);
     std::puts("Game flow: input/serve/miss/extend, full boss controllers, all boss resource handoffs, rejected assets, kanji continuity and Sariel HUD-strip regressions passed");

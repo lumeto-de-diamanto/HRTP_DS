@@ -78,6 +78,18 @@ int main() {
     music_pause();
     assert(music_error()[0]);
     sendOK = true;
+    // Muting BGM must keep the playback clock alive (Kikuri's entrance uses
+    // it), preserve SFX and persist across acknowledged song replacements.
+    assert(music_play_track(NATIVE_REIMU));calls.clear();
+    assert(music_set_enabled(false));
+    assert(calls.size()==1 && calls[0]=="mask:0");
+    status.native=1;status.paused=0;status.tick=456;
+    assert(music_playback_tick(tick) && tick==456);
+    music_stop();calls.clear();
+    assert(music_play_track(NATIVE_ST0));
+    assert(calls.size()==2 && calls[1]=="play");
+    calls.clear();assert(music_set_enabled(true));
+    assert(calls.size()==1 && calls[0]=="mask:32767");
     music_play_scene(-1); // invalid scenes stop, not an out-of-bounds catalog read
     assert(calls.back() == "stop");
     const auto dropped = sfx_dropped_requests();

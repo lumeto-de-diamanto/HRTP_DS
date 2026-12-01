@@ -50,6 +50,14 @@ int pause_select(bool confirmation)
         const u16 down=keysDown(),directions=(keysHeld()|down)&(KEY_LEFT|KEY_RIGHT);
         const int next=directions==KEY_LEFT ? 0 : directions==KEY_RIGHT ? 1 : selection;
         if(next!=selection) { selection=next;pause_cursor(confirmation,selection); }
+        if(down&KEY_TOUCH) {
+            touchPosition touch;touchRead(&touch);
+            const int first=confirmation ? 36 : 68,second=confirmation ? 148 : 132;
+            if(touch.py>=72 && touch.py<88) {
+                if(touch.px>=first && touch.px<second) return 0;
+                if(touch.px>=second && touch.px<212) return 1;
+            }
+        }
         if(down&KEY_START) return -1;
         if(down&(KEY_A|KEY_B)) return selection;
     }
@@ -104,8 +112,15 @@ bool gameover_menu_run()
         menu_choice(6,"NEW GAME",selected==1);
         swiWaitForVBlank();scanKeys();
         const uint16_t held=keysHeld(),down=keysDown();
-        if(!(held&(KEY_A|KEY_B|KEY_START))) released=true;
+        if(!(held&(KEY_A|KEY_B|KEY_START|KEY_TOUCH))) released=true;
         if(!released) continue; // a held attack must not auto-select a new run
+        if(down&KEY_TOUCH) {
+            touchPosition touch;touchRead(&touch);
+            if(touch.px>=64 && touch.px<224 && touch.py>=80 && touch.py<112) {
+                const bool retry=touch.py<96;
+                text_layer_clear();palette_restore();return retry;
+            }
+        }
         if(down&(KEY_UP|KEY_DOWN)) selected=1-selected;
         if(down&(KEY_A|KEY_B|KEY_START)) {
             const bool retry=!(down&KEY_B) && selected==0;

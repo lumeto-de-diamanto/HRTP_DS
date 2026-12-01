@@ -43,7 +43,8 @@ constexpr int OAM_HUD_HP_COUNT = 3;    // room for all original bosses' <=18 HP
 constexpr int OBJ_PAL_HUD_ICONS = 5;
 constexpr int OBJ_PAL_OVERLAY = 6;     // 0 transparent, 1 red, 2 white, 3 purple
 
-void video_init();
+// Title handoff may retain native black until the first complete stage reveal.
+void video_init(bool hold_black=false);
 void video_apply_camera();
 // BLDY is write-only. Keep its last written coefficient for effect handoffs;
 // never calculate or restore an effect by reading the hardware register.

@@ -6,7 +6,7 @@
 
 // Returns true if the player confirmed QUIT (after a second confirmation
 // screen, like ReC98's pause_menu()). Left/right select; B/A confirm; START
-// resumes. QUIT still restarts stage1 until the title/menu flow exists.
+// resumes. Confirmed Quit returns to the title. Choices also accept touch.
 bool pause_menu_run();
 
 // Solid translucent BG0 Stage Complete tally, native8x16 ANK (not TOTLE).

@@ -6,6 +6,8 @@
 // forthcoming title/boss/ending flows; current regular stages select by scene.
 bool music_init();
 bool music_play_track(NativeTrackId track);
+// Mute only BGM voices; the sequencer clock and SFX remain live for entrances.
+bool music_set_enabled(bool enabled);
 // Select/load PCM without starting it; scene transitions can do large audio
 // allocations while the outgoing renderer is released and before rebuilding it.
 bool music_prepare_track(NativeTrackId track);

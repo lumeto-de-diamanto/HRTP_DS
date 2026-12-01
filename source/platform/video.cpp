@@ -70,14 +70,17 @@ void video_stage_reveal(bool already_in_vblank)
     }
 }
 
-void video_init()
+void video_init(bool hold_black)
 {
     canvas_foreground_depth = 0;
     modal_effect_owned=false;
-    stage_faded=stage_sub_faded=false;
+    stage_faded=stage_sub_faded=hold_black;
+    stage_saved_master=stage_saved_sub_master=0;
     bomb_effect_owned=bomb_paused=false;bomb_phase=bomb_brightness=bomb_shake_y=0;
     bomb_obj_owned=false;bomb_master=0;
-    REG_BLDCNT=0;REG_BLDALPHA=0;video_set_fade(0);REG_MASTER_BRIGHT=0;
+    REG_BLDCNT=0;REG_BLDALPHA=0;video_set_fade(0);
+    REG_MASTER_BRIGHT=hold_black ? (2<<14)|16 : 0;
+    if(hold_black) REG_MASTER_BRIGHT_SUB=(2<<14)|16;
     videoSetMode(MODE_5_2D);
     // A+B hold the main BGs; D adds the effects canvas. E supplies 64KiB
     // physical OBJ storage, of which current 1D-32 mapping addresses 32KiB.

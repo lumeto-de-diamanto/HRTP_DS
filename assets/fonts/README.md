@@ -1,7 +1,8 @@
 # Round-results serif
 
 `results_serif.bdf` is the fixed bitmap master for **HRTP Results Serif**, a
-Libre Bodoni Bold derivative. Other screens still use the selected `assets/font.bmp`.
+Libre Bodoni Bold derivative. Game/menu text still uses the selected `assets/font.bmp`;
+the redrawn title lettering has its own fixed-size masters below.
 
 * Source: [Libre Bodoni](https://github.com/googlefonts/Libre-Bodoni), by
   Pablo Impallari, Rodrigo Fuenzalida and the Libre Bodoni Project Authors.
@@ -47,3 +48,38 @@ other label pixels, tally positions and animation cadence are unchanged.
 Copyright 2012 The Libre Bodoni Project Authors. The bitmap derivative remains
 under the [SIL Open Font License 1.1](../licenses/LibreBodoni-OFL.txt).
 The full notice is also included in the ROM at `licenses/LibreBodoni-OFL.txt`.
+
+## Native title lettering
+
+`title_kanji.pgm` and `title_latin.pgm` are hinted, monochrome, final-size bitmap
+masters named **HRTP Title Lettering**, under the SIL Open Font License 1.1.
+They contain only the displayed title strips, not a general-purpose font.
+
+* Kanji: `東方靈異伝`, Noto Serif CJK JP Regular 2.002, 44 ppem. Source:
+  [Noto CJK](https://github.com/notofonts/noto-cjk), Japanese face (index 0) of
+  `NotoSerifCJK-Regular.ttc`. Copyright 2017–2023 Adobe.
+* Latin: `The Highly Responsive to Prayers`, one line in Liberation Sans Italic,
+  9 ppem, with the original small oblique sans-serif treatment in mind. Source:
+  [Liberation Fonts](https://github.com/liberationfonts), `LiberationSans-Italic.ttf`.
+  Copyright 2010 Google Corporation and 2012 Red Hat, Inc.
+* Both use FreeType's native hinting with `FT_LOAD_TARGET_MONO`,
+  `FT_LOAD_MONOCHROME` and `FT_LOAD_RENDER`; embedded bitmap strikes are disabled.
+  This is true 1-bit rasterization after hinting, not thresholded antialiasing.
+  Pair kerning and grid-fitted advances are retained, and ink is only cropped.
+  No captured lettering is resized, stretched or dithered.
+* The combined title is centered: kanji at (19,68), the single-line subtitle at
+  (57,115), with a five-pixel gap. `tools/title_to_bin.py` adds a one-pixel opaque
+  black border; the type itself remains unscaled, hinted and monochrome.
+* These are freely licensed Mincho/oblique-sans alternatives, not exact
+  identifications of the original logo's fonts. No MS Mincho is included.
+
+Normal builds read the masters without system fonts, downloads or font-engine
+dependencies. To deliberately regenerate them with FreeType and the above fonts:
+
+```sh
+python3 -B tools/title_lettering.py --kanji-font /path/to/NotoSerifCJK-Regular.ttc \
+  --latin-font /path/to/LiberationSans-Italic.ttf
+```
+
+The license and notices are in `assets/licenses/TitleFonts-OFL.txt` and in the
+ROM at `licenses/TitleFonts-OFL.txt`.

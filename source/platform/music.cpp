@@ -17,6 +17,8 @@ const char *error_message = "";
 char load_error[384];
 bool effects_ready;
 uint32_t dropped_effects;
+bool music_enabled=true;
+unsigned applied_mask=0x7fff;
 
 // ReC98's default regular-stage filename is ST<scene>.MDT. ST6.MDT is
 // byte-identical to ST0.MDT, so scene 6 intentionally reuses that sequence.
@@ -101,11 +103,26 @@ bool music_play_track(NativeTrackId track)
     if(!music_prepare_track(track)) return false;
     if (!player.play())
         return fail("ARM7 rejected native playback");
+    const unsigned mask=music_enabled ? 0x7fff : 0;
+    if(mask!=applied_mask) {
+        if(!player.send(NS_MASK,mask)) return fail("Native music mute command failed");
+        applied_mask=mask;
+    }
     playing = true;
     paused = false;
     fading = false;
     error_message = "";
     return true;
+}
+
+bool music_set_enabled(bool enabled)
+{
+    const unsigned mask=enabled ? 0x7fff : 0;
+    if(initialized && playing && mask!=applied_mask) {
+        if(!player.send(NS_MASK,mask)) return fail("Native music mute command failed");
+        applied_mask=mask;
+    }
+    music_enabled=enabled;error_message="";return true;
 }
 
 void music_play_scene(int scene)

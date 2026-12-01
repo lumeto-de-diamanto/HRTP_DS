@@ -98,6 +98,32 @@ class RomRuntimeTests(unittest.TestCase):
             self.assertTrue(offset >= table + count * 8 and length >= 16 and offset + length <= len(bank))
             self.assertEqual((offset | length) % 4, 0)
 
+    def test_title_art_fits_both_bitmap_screens(self):
+        blob = self.files['title.bin']
+        (magic, width, height, frame_width, frame_height, orb_width, orb_height,
+         textures, bpp, size) = struct.unpack_from('<8s8HI', blob)
+        self.assertEqual(magic, b'HTITLE5\0')
+        self.assertEqual((width, height, frame_width, frame_height), (256, 192, 208, 154))
+        self.assertLessEqual(24 + frame_width, 256)
+        self.assertLessEqual(27 + frame_height, 192)
+        self.assertEqual((orb_width, orb_height, textures, bpp, size), (512, 512, 1, 2, len(blob)))
+        self.assertLessEqual(256*256 + orb_width*orb_height, 384*1024)  # A+B+D bitmap VRAM
+        palette = struct.unpack_from('<256H', blob, 28)
+        self.assertTrue(all(color < 0x8000 for color in palette))
+        self.assertEqual(palette[0], 0)
+        self.assertEqual(palette[33:37], (0, 4, 8, 14))  # only the four approved RGB555 reds
+        offset = 28 + 512
+        lettering = blob[offset:offset + width * height]
+        self.assertEqual(len(lettering), width * height)
+        self.assertTrue(set(lettering) <= {0, 1, 32})  # transparent / outline / white; no AA
+        self.assertTrue(any(lettering))
+        offset += width * height
+        self.assertTrue(all(color < 0x8000 for color in struct.unpack_from('<16H', blob, offset)))
+        offset += 32 + frame_width * frame_height // 2
+        self.assertEqual(offset + orb_width * orb_height * bpp // 8, len(blob))
+        self.assertTrue(any(blob[offset:]))
+        self.assertLess(len(blob), 192*1024)  # one packed texture, not an animation sequence
+
     def test_boss_and_resident_audio_fit_actual_ds_heap(self):
         link = Path('build/arm9.map').read_text()
         def address(symbol):

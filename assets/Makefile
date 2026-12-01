@@ -33,6 +33,7 @@ HDI_FILES := $(PACKFILE) $(addprefix $(HDI_DUMP_DIR)/,$(addsuffix .GRP,$(HDI_GRP
 HDI_FILES += $(addprefix $(HDI_DUMP_DIR)/,BOSS6_L.GRP BOSS6_H.GRP BOSS6_A1.GRP BOSS6_A2.GRP BOSS6_A3.GRP BOSS6_A4.GRP BOSS6_A5.GRP BOSS6_A6.GRP)
 HDI_FILES += $(addprefix $(HDI_DUMP_DIR)/,MDRV98.COM $(shell $(PYTHON) -c 'import json; print(" ".join(n for t in json.load(open("$(MUSIC_CATALOG)"))["tracks"] for n in [t["source"], *t.get("aliases", [])]))'))
 HDI_FILES += $(HDI_DUMP_DIR)/TOUHOU.DAT
+HDI_FILES += $(HDI_DUMP_DIR)/OP_WIN.GRP
 PACKFILE_NAMES := MIKO.PTN MIKO_AC2.BOS MIKO_AC.BOS STG.PTN KUZI1.GRC KUZI2.GRC BOSS1.BOS BOSS1_2.BOS BOSS1_3.BOS BOSS3_1.BOS BOSS3_2.BOS BOSS8_1.BOS BOSS8_E1.BOS BOSS8_E2.BOS $(addprefix STAGE,$(addsuffix .DAT,$(SCENES)))
 PACKFILE_NAMES += BOSS3_M.PTN
 PACKFILE_NAMES += TAMASII.BOS TAMASII2.BOS TAMAYEN.PTN
@@ -95,6 +96,15 @@ assets: $(NITROFS_DIR)/sariel_form2.bin
 assets: $(SPRITES_DIR)/SarielLeaf.h
 assets: $(BACKGROUND_DIR)/NitroError.h
 assets: $(SPRITES_DIR)/StartupLogo.h
+assets: $(NITROFS_DIR)/title.bin
+assets: $(NITROFS_DIR)/licenses/TitleFonts-OFL.txt
+
+$(NITROFS_DIR)/title.bin: $(HDI_DUMP_DIR)/OP_WIN.GRP $(ASSETS_DIR)/fonts/title_kanji.pgm $(ASSETS_DIR)/fonts/title_latin.pgm $(TOOLS_DIR)/title_to_bin.py $(TOOLS_DIR)/grp_to_bin.py
+	$(PYTHON) $(TOOLS_DIR)/title_to_bin.py $(HDI_DUMP_DIR) $@
+
+$(NITROFS_DIR)/licenses/TitleFonts-OFL.txt: $(ASSETS_DIR)/licenses/TitleFonts-OFL.txt
+	@mkdir -p $(dir $@)
+	cp $< $@
 
 $(SPRITES_DIR)/StartupLogo.h: $(HDI_DUMP_DIR)/TOUHOU.DAT $(TOOLS_DIR)/startup_logo_to_h.py
 	$(PYTHON) $(TOOLS_DIR)/startup_logo_to_h.py $< $@

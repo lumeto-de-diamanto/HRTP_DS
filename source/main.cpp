@@ -20,6 +20,7 @@
 #include "sound_effects.hpp"
 #include "startup_filesystem.hpp"
 #include "startup_logo.hpp"
+#include "title_render.hpp"
 
 #include <main/player/player.hpp>
 #include <main/player/shot.hpp>
@@ -71,6 +72,10 @@
 static const int SCENES = 7; // navigable scenes 0-6 (scene 7 = unused
                              // leftover content, not part of the game)
 static const int START_LIVES = 3;
+static TitleSettings title_settings{RANK_NORMAL,START_LIVES,true};
+static bool title_requested=true,continue_available=false,game_resources_ready=false;
+static int continue_scene=0,continue_stage=0;
+static const char *application_error="";
 
 static int current_scene;
 static int current_stage;
@@ -139,6 +144,9 @@ static void check_music()
         return;
     consoleDemoInit();
     printf("Native audio error:\n%s\n", music_error());
+    // Startup and title handoffs intentionally hold native output black.
+    // A fatal audio error must remain readable even before game video exists.
+    REG_MASTER_BRIGHT=0;REG_MASTER_BRIGHT_SUB=0;
     while (true)
         swiWaitForVBlank();
 }
@@ -357,7 +365,17 @@ static const ds_stage_layout_t *scene_layout(int scene, int stage)
     }
 }
 
-static void stage_load(int scene, int stage, bool preserve_sfx = false, bool preserve_score = false)
+static void release_scene_renderers()
+{
+    player_death_frame=nullptr;
+    if(regular_bomb_canvas_owned) {
+        canvas_buffer_end();canvas_clear();regular_bomb_canvas_owned=false;
+    }
+    konngara_view.end();mima_view.end();kikuri_view.end();yuugenmagan_view.end();
+    elis_view.end();sariel_view.end();video_bomb_reset();
+}
+
+static void stage_load(int scene, int stage, bool preserve_sfx = false, bool preserve_score = false,bool force_title=false)
 {
     if (scene < 0 || scene >= SCENES) scene = 0;
     if (stage < 0 || stage >= scene_stage_count(scene)) stage = 0;
@@ -383,18 +401,8 @@ static void stage_load(int scene, int stage, bool preserve_sfx = false, bool pre
     // Remove modal/result text before restoring scenery or revealing it through
     // the next entrance's transparent glyphs. Preserve the fixed upper HUD.
     text_layer_clear();
-    player_death_frame=nullptr;
-    if(regular_bomb_canvas_owned) {
-        canvas_buffer_end();canvas_clear();regular_bomb_canvas_owned=false;
-    }
     bgSetScroll(g_bg_id_canvas,0,0);
-    konngara_view.end(); // also releases the temporary OBJ lease on navigation/restart
-    mima_view.end();
-    kikuri_view.end();
-    yuugenmagan_view.end();
-    elis_view.end();
-    sariel_view.end();
-    video_bomb_reset();
+    release_scene_renderers();
     jigoku_cleared=false;
     upper_hud_invalidate();
     // Route confirmation must survive into the new scene's title glyphs.
@@ -413,6 +421,7 @@ static void stage_load(int scene, int stage, bool preserve_sfx = false, bool pre
     camera.snap_center();
     current_scene = scene;
     current_stage = stage;
+    continue_scene=scene;continue_stage=stage;continue_available=true;
 
     // Per-scene background: its palette becomes the round palette that
     // cards/items render through (the original's ptn_load "retains the
@@ -489,7 +498,7 @@ static void stage_load(int scene, int stage, bool preserve_sfx = false, bool pre
     if(regular_handoff && (REG_VCOUNT<192 || REG_VCOUNT>=200))
         do { swiWaitForVBlank(); } while(REG_VCOUNT<192 || REG_VCOUNT>=200);
     video_apply_camera();
-    if(!sariel_boss) stage_entrance_animate(global_stage_num(), current_stage == 0 || boss, kikuri_boss);
+    if(!sariel_boss) stage_entrance_animate(global_stage_num(), force_title || current_stage == 0 || boss, kikuri_boss);
     wait_for_shot = !boss;
     if(yuugenmagan_boss) {
         check_yuugenmagan(yuugenmagan_view.begin(),"combat");
@@ -546,11 +555,48 @@ static void stage_load(int scene, int stage, bool preserve_sfx = false, bool pre
 
 static void start_new_game()
 {
-    lives=START_LIVES;rem_bombs=2;point_value=0;
+    lives=title_settings.reserve_lives;rem_bombs=2;point_value=0;
     pellet_speed=-4; // ReC98 to_pellet_speed(-0.1)
     frame=0;
     pellet_speed_frame=0;
     stage_load(0,0);
+}
+
+static bool prepare_game_video()
+{
+    video_init(true);
+    // A title bitmap occupied the tile atlas/maps, and a previous boss may
+    // have used the canvas. Reset BG VRAM while both screens remain black;
+    // resident sprite graphics in bank E keep their single OAM lifetime.
+    dmaFillHalfWords(0,BG_BMP_RAM(0),384*1024);
+    if(!game_resources_ready) oamInit(&oamMain,SpriteMapping_1D_32,false);
+    else {REG_DISPCNT|=DISPLAY_SPR_1D;oamEnable(&oamMain);}
+    subscreen_init();text_layer_init();tiles_init();
+    if(!player_render_init() || !shots_render_init() || !orb_render_init() ||
+       !item_render_init() || !boss_render_init() || !upper_hud_init()) {
+        application_error="Sprite VRAM allocation failed";return false;
+    }
+    game_resources_ready=true;hud_invalidate();return true;
+}
+
+static TitleAction run_title_screen()
+{
+    application_error="";
+    if(game_resources_ready) {
+        video_stage_fade_out(REG_MASTER_BRIGHT,REG_MASTER_BRIGHT_SUB);
+        player_bomb_cancel();release_scene_renderers();sfx_stop();music_stop();
+    }
+    const TitleAction action=title_menu_run(title_settings,continue_available);
+    if(action==TitleAction::Error) {application_error=title_error();return action;}
+    rank=title_settings.rank;
+    if(!prepare_game_video()) return TitleAction::Error;
+    if(action==TitleAction::Start) start_new_game();
+    else {
+        lives=title_settings.reserve_lives;rem_bombs=2;point_value=0;frame=0;
+        pellet_speed=-4;pellet_speed_frame=0;
+        stage_load(continue_scene,continue_stage,false,false,true);
+    }
+    return action;
 }
 
 static void player_death_animate(bool fatal)
@@ -803,7 +849,7 @@ static void gameplay_tick(uint16_t keys_held,uint16_t keys_down)
             const bool retry=gameover_menu_run();
             music_stop();
             if(retry) {
-                lives=START_LIVES;rem_bombs=1;point_value=0;frame=0;
+                lives=title_settings.reserve_lives;rem_bombs=1;point_value=0;frame=0;
                 // ReC98 continue_menu: lower the raw speed offset toward -2.
                 pellet_speed=pellet_speed>-2 ? -2 : pellet_speed-5;
                 if(pellet_speed<-15) pellet_speed=-15;
@@ -873,34 +919,27 @@ int main(int argc, char **argv)
     initialize_irand(time(NULL));
     startup_logo_play(unsigned(time(NULL)));
 
-    video_init();
-    // One OAM lifetime: stage/game resets reuse the renderer graphics caches.
-    oamInit(&oamMain, SpriteMapping_1D_32, false);
-    subscreen_init();
-    text_layer_init();
     music_init();
     check_music();
     sfx_init();
     check_music();
 
-    // Backgrounds load per stage (stage_load); tiles only need the atlas.
-    tiles_init();
-
-    if (!player_render_init() || !shots_render_init() || !orb_render_init() ||
-        !item_render_init() || !boss_render_init() || !upper_hud_init()) {
-        consoleDemoInit();
-        printf("Sprite VRAM allocation failed");
-        while (true) swiWaitForVBlank();
-    }
-
-    start_new_game();
-
     while (1)
     {
+        if(title_requested) {
+            title_requested=false;
+            const auto action=run_title_screen();
+            if(action==TitleAction::Error) {
+                consoleDemoInit();printf("Title error:\n%s\n",application_error);
+                REG_MASTER_BRIGHT=0;REG_MASTER_BRIGHT_SUB=0;
+                while(true) swiWaitForVBlank();
+            }
+            continue;
+        }
         if(jigoku_cleared) {
             swiWaitForVBlank();scanKeys();
             if(keysDown()&(KEY_A|KEY_B|KEY_START)) {
-                start_new_game();
+                continue_available=false;title_requested=true;
             }
             continue; // terminal route-clear state, never loop Stage20 to16
         }
@@ -914,15 +953,12 @@ int main(int argc, char **argv)
 
         if(stage_navigate(keys_held,keys_down)) continue;
 
-        // START = Esc (pause). QUIT restarts at the first stage -- there is
-        // deliberately no exit from the game loop (project head's call);
-        // the title screen (M6) becomes QUIT's destination later.
+        // START pauses; confirmed pause-menu QUIT returns to the title.
         if (keys_down & KEY_START) {
             music_pause();
             if (pause_menu_run()) {
                 music_stop();
-                lives = START_LIVES;
-                stage_load(0, 0);
+                title_requested=true;
             } else
                 music_resume();
             continue;

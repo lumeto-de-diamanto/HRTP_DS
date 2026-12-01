@@ -21,7 +21,9 @@ public:
     bool playSfx(unsigned id) { calls.push_back("sfx:" + std::to_string(id)); return sendOK; }
     bool stopSfx() { calls.push_back("sfx:stop"); return sendOK; }
     bool stopSfx(unsigned id) { calls.push_back("sfx:stop:" + std::to_string(id)); return sendOK; }
-    bool send(unsigned op) { calls.push_back(std::to_string(op)); return sendOK; }
+    bool send(unsigned op,uint32_t arg=0) {
+        calls.push_back(op==NS_MASK ? "mask:"+std::to_string(arg) : std::to_string(op));return sendOK;
+    }
     bool readStatus(NsStatus &out) const { if(!statusOK) return false;out=status;return true; }
     const LoadDiagnostics &loadDiagnostics() const {return load_diagnostics;}
 };

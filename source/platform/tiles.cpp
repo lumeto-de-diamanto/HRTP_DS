@@ -18,6 +18,9 @@
 
 void tiles_init()
 {
+    // Title bitmaps reuse this VRAM. Empty map entries must point to an
+    // explicitly transparent tile, not whatever pixels the title left here.
+    dmaFillHalfWords(0,BG_TILE_RAM(TILES_CHARBLOCK),ATLAS_TILE_BYTES);
     // The atlas color indices are written for palette bank 15; the bank's
     // contents come from the current round palette via
     // palette_apply_round() (the original draws PTN art through the

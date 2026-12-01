@@ -41,7 +41,8 @@ The separate music test ROM can also be built with `make native-audio`.
 ## Checks
 
 * `make test` — final-game gameplay/physics, controls, resource/error handling,
-  audio runtime behavior, and targeted kanji/Sariel intro regressions.
+  audio runtime behavior, title menus/Continue handoffs, and targeted kanji/Sariel
+  intro regressions.
 * `make sanitize` — the portable behavior checks under AddressSanitizer/UBSan.
   Fixed-address ARM7 service and music-adapter models run in normal mode only.
 * `make check-release` — build the gameplay ROM and verify its boot header,
@@ -87,7 +88,7 @@ still run every time: test results are never cached. `make clean` clears the cac
   * [x] Konngara
 * [ ] Other screens
   * [x] Start-up screen
-  * [ ] Title screen and menu
+  * [x] Title screen and menu
   * [x] Round results
   * [ ] Endings and credits
   * [ ] Score table/game over
@@ -100,7 +101,7 @@ still run every time: test results are never cached. `make clean` clears the cac
     * [x] From boss defeat results to regular stage
     * [ ] From game over screen to regular stage
     * [ ] From game over screen to boss stage
-    * [ ] From main menu to game
+    * [x] From main menu to game
 
 ## Layout
 
@@ -183,6 +184,9 @@ layers).
   for [Libre Bodoni](https://github.com/googlefonts/Libre-Bodoni), adapted as the
   round-results bitmap serif
   ([SIL Open Font License 1.1](assets/licenses/LibreBodoni-OFL.txt)).
+* **Adobe, Google, Red Hat, and the Noto/Liberation contributors** — for Noto
+  Serif CJK JP and Liberation Sans Italic, used for hinted native-size title lettering
+  ([SIL Open Font License 1.1](assets/licenses/TitleFonts-OFL.txt)).
 * **Brian Swetland and Robey Pointer** — for the tiny 4×6 / Tom Thumb font
   underlying the 3×5 playfield text.
 * **pk / PK** — for the [packed tiny font and retrieval routine](https://hackaday.io/project/6309-vga-graphics-over-spi-and-serial-vgatonic/log/20759-a-tiny-4x6-pixel-font-that-will-fit-on-almost-any-microcontroller-license-mit)

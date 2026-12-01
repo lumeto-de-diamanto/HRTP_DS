@@ -51,8 +51,9 @@ inline void dmaCopyHalfWords(int, const void *in, void *out, size_t size) {
     if(test_dma_copy_hook) test_dma_copy_hook(out,size);
 }
 enum { MODE_5_2D, VRAM_A_MAIN_BG_0x06000000, VRAM_B_MAIN_BG_0x06020000, VRAM_C_LCD, VRAM_D_LCD, VRAM_E_MAIN_SPRITE, VRAM_D_MAIN_BG_0x06040000, VRAM_C_SUB_BG };
-enum { BgType_Text4bpp, BgType_Bmp16, BgType_Bmp8, BgSize_T_512x256, BgSize_T_256x256, BgSize_B16_256x256, BgSize_B8_256x256, BgSize_B8_512x256, BgSize_B8_128x128 };
+enum { BgType_Text4bpp, BgType_Bmp16, BgType_Bmp8, BgSize_T_512x256, BgSize_T_256x256, BgSize_B16_256x256, BgSize_B8_256x256, BgSize_B8_512x256, BgSize_B8_128x128, BgSize_B8_512x512 };
 inline constexpr int DISPLAY_WIN0_ON = 1 << 13, DISPLAY_WIN1_ON = 1 << 14;
+inline constexpr int DISPLAY_SPR_1D=1<<4;
 inline u32 REG_DISPCNT{};
 inline u32 REG_DISPCAPCNT{};
 inline constexpr u32 DCAP_ENABLE=1u<<31;
@@ -77,7 +78,7 @@ inline constexpr int BLEND_ALPHA=1<<6,BLEND_SRC_BG0=1,BLEND_SRC_BG2=1<<2,
     BLEND_DST_BG1=1<<9,BLEND_DST_BG2=1<<10,BLEND_DST_BG3=1<<11,BLEND_DST_SPRITE=1<<12,BLEND_DST_BACKDROP=1<<13;
 inline constexpr int BLEND_FADE_WHITE=2<<6,BLEND_SRC_BG3=1<<3,BLEND_SRC_BACKDROP=1<<5;
 inline constexpr int BLEND_FADE_BLACK=3<<6,BLEND_SRC_BG1=1<<1,BLEND_SRC_SPRITE=1<<4;
-struct TestBg { int type{}, size{}, map{}, tile{}, x{}, y{}, priority{}; int sx = 256, sy = 256; bool visible = true,wrap=false; };
+struct TestBg { int type{}, size{}, map{}, tile{}, x{}, y{}, priority{}; int sx = 256, sy = 256; bool visible = true,wrap=false; int cx{},cy{},angle{}; };
 inline TestBg test_bgs[8];
 inline unsigned test_video_mode_changes=0;
 inline bool test_main_on_top=false;
@@ -100,12 +101,17 @@ inline int bgInit(int id, int type, int size, int map, int tile) {
 inline int bgInitHidden(int id, int type, int size, int map, int tile) { bgInit(id,type,size,map,tile);test_bgs[id].visible=false;if(id<4) REG_DISPCNT&=~(1<<(8+id));return id; }
 inline int bgInitSub(int id,int type,int size,int map,int tile) { return bgInit(id+4,type,size,map,tile); }
 inline void bgWrapOn(int id) { test_bgs[id].wrap=true; }
+inline void bgWrapOff(int id) { test_bgs[id].wrap=false; }
 inline void bgSetPriority(int id, int priority) { test_bgs[id].priority = priority; }
 inline void bgSetMapBase(int id,int map) {test_bgs[id].map=map;}
 inline int bgGetPriority(int id) { return test_bgs[id].priority; }
 inline void bgSetScroll(int id, int x, int y) { test_bgs[id].x = x; test_bgs[id].y = y; }
 inline void bgSetScrollf(int id, int x, int y) { assert(x%256==0 && y%256==0);bgSetScroll(id,x/256,y/256); }
 inline void bgSetScale(int id, int sx, int sy) { test_bgs[id].sx = sx; test_bgs[id].sy = sy; }
+inline void bgSetCenter(int id,int x,int y) {test_bgs[id].cx=x;test_bgs[id].cy=y;}
+inline void bgSetRotateScale(int id,int angle,int sx,int sy) {
+    test_bgs[id].angle=angle;bgSetScale(id,sx,sy);
+}
 inline void (*test_bg_update_hook)() = nullptr;
 inline void bgUpdate() { if (test_bg_update_hook) test_bg_update_hook(); }
 inline void bgShow(int id) { test_bgs[id].visible=true;if(id<4) REG_DISPCNT|=1<<(8+id); }
@@ -131,7 +137,9 @@ inline size_t test_obj_used{};
 inline size_t test_obj_count{}, test_obj_attempts{}, test_obj_frees{};
 inline int test_obj_fail_after = -1;
 inline size_t test_oam_changes{};
+inline unsigned test_oam_init_calls=0;
 inline void oamInit(OamState *, int mapping, bool) {
+    ++test_oam_init_calls;
     assert(mapping == SpriteMapping_1D_32);
     std::memset(test_obj_busy, 0, sizeof(test_obj_busy));
     std::memset(test_obj_lengths, 0, sizeof(test_obj_lengths));
@@ -216,5 +224,8 @@ inline void scanKeys() {}
 inline u16 test_keys_held{}, test_keys_down{};
 inline u16 keysHeld() { return test_keys_held; }
 inline u16 keysDown() { return test_keys_down; }
+struct touchPosition {u16 px{},py{};};
+inline touchPosition test_touch;
+inline void touchRead(touchPosition *position) {*position=test_touch;}
 enum { KEY_A=1, KEY_B=2, KEY_SELECT=4, KEY_START=8, KEY_RIGHT=16, KEY_LEFT=32,
-       KEY_UP=64, KEY_DOWN=128, KEY_R=256, KEY_L=512, KEY_X=1024, KEY_Y=2048 };
+        KEY_UP=64, KEY_DOWN=128, KEY_R=256, KEY_L=512, KEY_X=1024, KEY_Y=2048, KEY_TOUCH=4096 };
