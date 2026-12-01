@@ -4,6 +4,7 @@
 #include "camera.hpp"
 #include "video.hpp"
 #include "boss_render.hpp"
+#include "asset_file.hpp"
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -90,15 +91,12 @@ bool KikuriView::begin()
 {
     if(active_) return true;
     if(g_canvas_target) return false;
-    FILE *f=std::fopen("nitro:/kikuri_art.bin","rb");if(!f) return false;
-    if(std::fseek(f,0,SEEK_END)) {std::fclose(f);return false;}
-    const long size=std::ftell(f);
-    if(size<long(signatures+2+1216) || size>long(signatures+192*2+1216) || std::fseek(f,0,SEEK_SET)) {std::fclose(f);return false;}
+    AssetFile input;
+    if(!input.open("nitro:/kikuri_art.bin",signatures+2+1216,signatures+192*2+1216)) return false;
+    const size_t size=input.size();
     data_=static_cast<u8*>(std::malloc(size));
-    const bool read=data_ && std::fread(data_,1,size,f)==size_t(size) && std::fgetc(f)==EOF && !std::ferror(f);
-    const bool closed=std::fclose(f)==0;
-    if(!read || !closed || !kikuri_art_asset_valid(data_,size)) {end();return false;}
-    memory_=static_cast<u16*>(std::malloc(256*1024));
+    if(!data_ || !input.read(data_,size) || !input.finish() || !kikuri_art_asset_valid(data_,size)) {end();return false;}
+    memory_=scene_workspace_acquire(this);
     if(!memory_ || !boss_gfx_init()) {end();return false;}
     for(unsigned i=0;i<65536;++i) memory_[i]=BG_BMP_RAM(4)[i];
     for(int i=0;i<208;++i) saved_palette_[i]=BG_PALETTE[i];
@@ -332,6 +330,6 @@ void KikuriView::end(bool hold_black)
         REG_MASTER_BRIGHT=hold_black && defeated_ ? (2<<14)|16 : saved_master_;
         video_apply_camera();active_=false;
     }
-    std::free(memory_);std::free(data_);
+    scene_workspace_release(this);std::free(data_);
     memory_=nullptr;data_=nullptr;
 }

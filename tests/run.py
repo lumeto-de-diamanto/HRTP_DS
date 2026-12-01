@@ -179,7 +179,7 @@ def host_tests(args):
         for track in ('tensi', 'shugen'):
             shutil.copyfile(Path('nitrofs/audio/native') / (track + '.nsq'),
                             music_directory / (track + '.nsq'))
-        run('game_flow', sources, graphics, ['-Wl,--wrap=malloc,--wrap=free,--wrap=fread'], cwd=runtime)
+        run('game_flow', sources, graphics, ['-Wl,--wrap=malloc,--wrap=free,--wrap=fread,--wrap=__fread_chk'], cwd=runtime)
 
     if selected('audio'):
         run('lfo', ['tests/test_audio_lfo.cpp'], ['tools'])

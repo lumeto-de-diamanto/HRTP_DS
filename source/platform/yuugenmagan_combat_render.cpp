@@ -118,7 +118,7 @@ bool YuugenMaganCombatView::begin()
 {
     if(active_) return !defeating_ && !defeated_;
     if(g_canvas_target || camera.left<0 || camera.left>VIEW_MAX_LEFT || !sprite_.begin()) return false;
-    effects_=static_cast<u16*>(std::malloc(256*256*sizeof(u16)));
+    effects_=scene_workspace_acquire(this);
     if(!effects_) {sprite_.end();return false;}
     if(!canvas_buffer_begin(effects_)) {end();return false;}
     active_=true;pending_=false;last_recolor_=-1;
@@ -196,6 +196,6 @@ bool YuugenMaganCombatView::present(int death_shake)
 void YuugenMaganCombatView::end()
 {
     if(active_) {video_bomb_reset();canvas_buffer_end();canvas_clear();}
-    sprite_.end();std::free(effects_);effects_=nullptr;active_=pending_=false;last_recolor_=-1;
+    sprite_.end();scene_workspace_release(this);effects_=nullptr;active_=pending_=false;last_recolor_=-1;
     defeating_=defeated_=false;
 }

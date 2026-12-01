@@ -9,6 +9,21 @@ static u32 dirty_rows[CANVAS_H / 8];
 static u32 present_rows[CANVAS_H / 8];
 static bool prepared;
 u16 *g_canvas_target;
+alignas(32) static u16 scene_workspace[2*256*256];
+static const void *scene_workspace_owner;
+
+u16 *scene_workspace_acquire(const void *owner)
+{
+    if(!owner || (scene_workspace_owner && scene_workspace_owner!=owner) ||
+       (g_canvas_target && scene_workspace_owner!=owner)) return nullptr;
+    scene_workspace_owner=owner;return scene_workspace;
+}
+
+void scene_workspace_release(const void *owner)
+{
+    if(owner && scene_workspace_owner==owner) scene_workspace_owner=nullptr;
+}
+
 void canvas_playfield_clip(bool enabled) { clip_top = enabled ? UPPER_HUD_H : 0; }
 
 static inline u16 opaque(u16 bgr15)

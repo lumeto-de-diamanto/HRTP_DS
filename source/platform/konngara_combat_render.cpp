@@ -3,6 +3,7 @@
 #include "video.hpp"
 #include "camera.hpp"
 #include "canvas.hpp"
+#include "asset_file.hpp"
 #include "sprites/Shape8x8.h"
 #include <cstdio>
 #include <cstdlib>
@@ -24,12 +25,9 @@ const u8 *entry(const u8 *data,int id) { return data+32+id*24; }
 void copy_words(u16 *out,const u8 *in,size_t bytes) { for(size_t i=0;i<bytes/2;++i) out[i]=le16(in+i*2); }
 u8 *load(const char *name,size_t &size,size_t limit)
 {
-    FILE *f=std::fopen(name,"rb"); if(!f) return nullptr;
-    if(std::fseek(f,0,SEEK_END)) { std::fclose(f);return nullptr; }
-    long length=std::ftell(f);
-    if(length<=0 || size_t(length)>limit || std::fseek(f,0,SEEK_SET)) { std::fclose(f);return nullptr; }
-    size=length; auto *p=static_cast<u8*>(std::malloc(size));
-    bool okay=p && std::fread(p,1,size,f)==size;std::fclose(f);
+    AssetFile input;if(!input.open(name,1,limit)) return nullptr;
+    size=input.size();auto *p=static_cast<u8*>(std::malloc(size));
+    const bool okay=p && input.read(p,size) && input.finish();
     if(!okay) { std::free(p);return nullptr; } return p;
 }
 void laser_pixels(int left,int y,uint16_t dots,void *)
@@ -140,7 +138,7 @@ bool KonngaraCombatView::begin()
         ++patch;
     }
     if(patch!=count) { end();return false; }
-    background_backup_=static_cast<u16*>(std::malloc(256*1024));
+    background_backup_=scene_workspace_acquire(this);
     if(!background_backup_ || !boss_gfx_init()) { end();return false; }
     // The second slash bank is sparse: shipped frames peak at 1664 bytes, not
     // 4096. Lease the smallest of these two supported cache sizes, retaining
@@ -157,10 +155,10 @@ bool KonngaraCombatView::begin()
     for(size_t i=0;i<65536;++i) background_backup_[i]=BG_BMP_RAM(4)[i];
     for(unsigned i=0;i<256;++i) bg_palette_[i]=BG_PALETTE[i];
     for(unsigned i=0;i<144;++i) obj_palette_[i]=SPRITE_PALETTE[112+i];
+    if(!canvas_buffer_begin(background_backup_+65536)) {end();return false;}
     g_bg_id_background=bgInitHidden(3,BgType_Bmp8,BgSize_B8_512x256,4,0);
     bgSetPriority(g_bg_id_background,3);
     for(int y=0;y<192;++y) copy_words(BG_BMP_RAM(4)+y*256,data_+backdrop+y*320,320);
-    canvas_buffer_begin(background_backup_+65536);
     for(int i=0;i<slash_slots;++i) oamSetHidden(&oamMain,slash_slot+i,true);
     active_=true;defeated_=false;initial_head_=true;post_slash_=last_post_=pending_=false;
     last_pose_=last_slash_=last_siddham_=-1;last_flash_=false;shadow_objects_=0;
@@ -294,7 +292,7 @@ void KonngaraCombatView::end()
         active_=false;pending_=false;video_apply_camera();bgShow(g_bg_id_background);
     }
     if(extra_gfx_) { oamFreeGfx(&oamMain,extra_gfx_);extra_gfx_=nullptr; }
-    std::free(background_backup_);background_backup_=nullptr;
+    scene_workspace_release(this);background_backup_=nullptr;
     std::free(slash_data_);slash_data_=nullptr;
     std::free(data_);data_=nullptr;
 }

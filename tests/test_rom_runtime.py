@@ -132,9 +132,17 @@ class RomRuntimeTests(unittest.TestCase):
             return int(match[1], 16)
         available = address('__eheap_end') - address('__end__')
         largest_song = max(len(blob) for name, blob in self.files.items() if name.endswith('.nsq'))
-        required = sum(len(self.files[name + '.bin']) for name in (
-            'sariel_art', 'sariel_indexed', 'sariel_effects', 'sariel_return'))
-        required += 262144 + len(self.files['audio/sfx.bin']) + largest_song + 65536
+        size = lambda name: len(self.files[name + '.bin'])
+        # The shared render workspace and Sariel's effects/return arrays are
+        # already in __end__: do not count fixed RAM a second time as heap.
+        # Outgoing artwork is released before these mutually exclusive loads;
+        # conservatively pair EVERY phase with the largest packaged PCM bank.
+        intro_colors = struct.unpack_from('<H', self.files['konngara_intro.bin'], 10)[0] * 2
+        artwork = max(size('mima_art'), size('yuugenmagan_art'), size('kikuri_art'), size('elis_art'),
+                      size('konngara_intro') + intro_colors,
+                      size('konngara_combat') + size('konngara_slash'),
+                      size('sariel_art') + size('sariel_indexed'), 574810)  # bounded form2 capacity
+        required = artwork + len(self.files['audio/sfx.bin']) + largest_song + 65536
         self.assertLess(required, available)
 
 

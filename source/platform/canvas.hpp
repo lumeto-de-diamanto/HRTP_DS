@@ -1,6 +1,11 @@
 #pragma once
-
 #include <nds.h>
+
+// One fixed, cache-aligned 256KiB workspace shared by mutually exclusive scene
+// renderers and regular-stage bombs. No heap allocation; a second owner cannot
+// steal it, and failed/partial initialization can release only its own lease.
+u16 *scene_workspace_acquire(const void *owner);
+void scene_workspace_release(const void *owner);
 
 // Effects canvas (BG2, Bmp16 256x256): bullets, particles, lasers and
 // other transient effects. This is the port's replacement for TH01's

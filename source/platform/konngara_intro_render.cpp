@@ -4,6 +4,7 @@
 #include <cstring>
 #include <cstdint>
 #include "konngara_intro_render.hpp"
+#include "asset_file.hpp"
 #include "main/boss/konngara_intro.hpp"
 #include "canvas.hpp"
 #include "camera.hpp"
@@ -85,22 +86,15 @@ bool konngara_intro_play()
     if(g_canvas_target) return false;
     // Bound the read/allocation even for a damaged input file. Do not disturb
     // the current screen or song until all data and allocation checks pass.
-    FILE *input = std::fopen("nitro:/konngara_intro.bin", "rb");
-    if (!input) return false;
+    AssetFile input;
+    if(!input.open("nitro:/konngara_intro.bin",fixed_size,fixed_size+3876*2+page_pixels*3*2)) return false;
+    const size_t size=input.size();
     u8 header[16];
-    if (std::fread(header, 1, sizeof(header), input) != sizeof(header)) {
-        std::fclose(input); return false;
-    }
-    const size_t size = le32(header + 12);
-    if (size < fixed_size || size > fixed_size + 3876 * 2 + page_pixels * 3 * 2) {
-        std::fclose(input); return false;
-    }
+    if(!input.read(header,sizeof(header)) || std::memcmp(header,"KGI1",4) || le32(header+12)!=size) return false;
     auto *data = static_cast<u8 *>(std::malloc(size));
-    if (!data) { std::fclose(input); return false; }
-    std::memcpy(data, header, sizeof(header));
-    const bool loaded = std::fread(data + sizeof(header), 1, size - sizeof(header), input) == size - sizeof(header) &&
-        std::fgetc(input) == EOF && !std::ferror(input);
-    std::fclose(input);
+    if (!data) return false;
+    std::memcpy(data,header,sizeof(header));
+    const bool loaded=input.read(data+sizeof(header),size-sizeof(header)) && input.finish();
     if (!loaded || !konngara_intro_asset_valid(data, size)) { std::free(data); return false; }
     const Artwork art(data);
     auto *colors = static_cast<u16 *>(std::malloc(art.count * sizeof(u16)));

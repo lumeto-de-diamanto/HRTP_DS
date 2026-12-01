@@ -1,4 +1,5 @@
 #include "elis_render.hpp"
+#include "asset_file.hpp"
 #include "canvas.hpp"
 #include "camera.hpp"
 #include "video.hpp"
@@ -123,14 +124,11 @@ bool ElisView::prepare_entrance()
 {
     if(data_) return !defeating_ && !defeated_;
     if(g_canvas_target || camera.left<0 || camera.left>VIEW_MAX_LEFT) return false;
-    FILE *file=std::fopen("nitro:/elis_art.bin","rb");if(!file) return false;
-    if(std::fseek(file,0,SEEK_END)) {std::fclose(file);return false;}
-    const long size=std::ftell(file);
-    if(size<long(signatures+2+payload) || size>long(signatures+384+payload) || std::fseek(file,0,SEEK_SET)) {std::fclose(file);return false;}
+    AssetFile input;
+    if(!input.open("nitro:/elis_art.bin",signatures+2+payload,signatures+384+payload)) return false;
+    const size_t size=input.size();
     data_=static_cast<u8*>(std::malloc(size));
-    const bool read=data_ && std::fread(data_,1,size,file)==size_t(size) && std::fgetc(file)==EOF && !std::ferror(file);
-    const bool closed=std::fclose(file)==0;
-    if(!read || !closed || !elis_art_asset_valid(data_,size)) {end();return false;}
+    if(!data_ || !input.read(data_,size) || !input.finish() || !elis_art_asset_valid(data_,size)) {end();return false;}
     if(!boss_gfx_init()) {end();return false;}
     body_=dword(data_+24);spheres_=dword(data_+28);
     palette(false);
@@ -152,7 +150,7 @@ bool ElisView::begin()
 {
     if(active_) return !defeating_ && !defeated_;
     if(g_canvas_target || camera.left<0 || camera.left>VIEW_MAX_LEFT || !prepare_entrance()) return false;
-    effects_=static_cast<u16*>(std::malloc(256*256*2));
+    effects_=scene_workspace_acquire(this);
     if(!effects_ || !canvas_buffer_begin(effects_)) {end();return false;}
     normal_master_=REG_MASTER_BRIGHT;active_=true;return true;
 }
@@ -287,6 +285,6 @@ bool ElisView::present(int death_shake)
 void ElisView::end()
 {
     if(active_) {oamSetHidden(&oamMain,OAM_SLOT_BOSS_ARROW,true);if(combat_) video_bomb_reset();canvas_buffer_end();canvas_clear();}
-    std::free(effects_);std::free(data_);effects_=nullptr;data_=nullptr;active_=pending_=defeating_=defeated_=false;
+    scene_workspace_release(this);std::free(data_);effects_=nullptr;data_=nullptr;active_=pending_=defeating_=defeated_=false;
     revision_=~0u;camera_=-1;
 }

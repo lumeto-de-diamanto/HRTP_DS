@@ -831,7 +831,7 @@ static void sariel_form_change_lifetimes()
     const auto heap=test_heap_bytes,blocks=test_heap_count,objects=test_obj_count;
     // Include actual packaged PCM sizes, unlike the ordinary no-allocation
     // music fake. Both forms must work under a DS-sized shared heap budget.
-    model_music_heap=true;test_heap_limit=heap+2100000;
+    model_music_heap=true;test_heap_limit=heap+1800000;
     size_t second_form_heap=0,second_form_blocks=0;
     for(int arena=0;arena<4;++arena) {
         stage_load(5,4);
@@ -885,7 +885,7 @@ static void sariel_form_change_lifetimes()
     assert(!g_canvas_target && !music_heap);
     assert(test_heap_bytes==heap && test_heap_count==blocks && test_obj_count==objects);
     test_heap_limit=size_t(-1);model_music_heap=false;
-    std::puts("Sariel memory: four-arena lethal handoffs/retries with resident PCM under 2.1MB, hidden staging through slow audio, compact form2/defeat and allocation/read/music failure cleanup passed");
+    std::puts("Sariel memory: four-arena lethal handoffs/retries with resident PCM under 1.8MB direct heap plus fixed workspace, hidden staging through slow audio, compact form2/defeat and allocation/read/music failure cleanup passed");
 }
 
 template<class Boss> static void complete_controller()
@@ -926,6 +926,67 @@ static void missile_behavior()
     invincible=true;
 }
 
+static void asset_workspace_and_backgrounds()
+{
+    start_new_game();
+    const auto heap=test_heap_bytes,blocks=test_heap_count,attempts=test_heap_attempts,objects=test_obj_count;
+    int owner,other;
+    test_heap_fail_after=0;
+    assert(!scene_workspace_acquire(nullptr));
+    u16 *memory=scene_workspace_acquire(&owner);
+    assert(memory && !(reinterpret_cast<uintptr_t>(memory)&31));
+    memory[0]=0x1234;memory[2*256*256-1]=0xabcd;
+    assert(!scene_workspace_acquire(&other));
+    scene_workspace_release(&other);
+    assert(scene_workspace_acquire(&owner)==memory && memory[0]==0x1234 && memory[2*256*256-1]==0xabcd);
+    assert(canvas_buffer_begin(memory+256*256));
+    KikuriView blocked;assert(!blocked.begin());blocked.end();
+    assert(g_canvas_target==memory+256*256 && !scene_workspace_acquire(&other));
+    canvas_buffer_end();scene_workspace_release(&owner);
+    assert(scene_workspace_acquire(&other)==memory);
+    scene_workspace_release(&owner); // a stale owner cannot return the new lease
+    assert(!scene_workspace_acquire(&owner));
+    scene_workspace_release(&other);
+
+    // Every plain scenery upload works even when ALL direct heap allocations
+    // fail; padding and HUD palette reservations remain intact.
+    for(int scene=0;scene<9;++scene) {
+        for(int i=208;i<256;++i) BG_PALETTE[i]=0x4321;
+        assert(scene<7 ? load_background(scene) : scene==7 ? load_boss_background() : load_mima_background());
+        assert(test_bgs[g_bg_id_background].visible && !background_error()[0]);
+        const auto *pixels=reinterpret_cast<const u8 *>(bgGetGfxPtr(g_bg_id_background));
+        for(int y=0;y<256;++y) for(int x=0;x<512;++x)
+            assert(x<320 && y<192 ? pixels[y*512+x]<208 : pixels[y*512+x]==0);
+        for(int i=208;i<256;++i) assert(BG_PALETTE[i]==0x4321);
+    }
+    const char *path="nitro:/st0.bin";
+    std::ifstream input(path,std::ios::binary);
+    std::vector<char> asset((std::istreambuf_iterator<char>(input)),{});input.close();
+    auto write=[&](const std::vector<char> &data) {
+        std::ofstream out(path,std::ios::binary);out.write(data.data(),data.size());assert(out.good());
+    };
+    u16 palette[256];std::memcpy(palette,BG_PALETTE,sizeof(palette));
+    auto rejected=[&](const char *scenario) {
+        const bool loaded=load_background(0);
+        if(loaded || !background_error()[0] || !std::strstr(background_error(),path))
+            std::fprintf(stderr,"Background fault %s: loaded=%d, error=%s, read limit=%zu\n",scenario,loaded,background_error(),test_file_read_limit);
+        assert(!loaded && background_error()[0] && std::strstr(background_error(),path));
+        assert(!test_bgs[g_bg_id_background].visible);
+        assert(!std::memcmp(palette,BG_PALETTE,sizeof(palette)));
+    };
+    assert(std::rename(path,"nitro:/st0.saved")==0);rejected("missing");
+    assert(std::rename("nitro:/st0.saved",path)==0);
+    auto damaged=asset;damaged.pop_back();write(damaged);rejected("truncated");
+    damaged=asset;damaged.push_back(0);write(damaged);rejected("oversized");
+    damaged=asset;damaged.back()=char(255);write(damaged);rejected("last index"); // fails AFTER almost the entire upload
+    write(asset);test_file_read_limit=0;rejected("short read");
+    assert(test_file_read_limit==size_t(-1));
+    assert(load_background(0));
+    assert(test_heap_attempts==attempts && test_heap_bytes==heap && test_heap_count==blocks && test_obj_count==objects);
+    test_heap_fail_after=-1;start_new_game();
+    std::puts("Assets: exclusive fixed render workspace under heap failure, foreign/stale-owner cleanup, all scenery without allocations, hidden invalid/missing/truncated/short-read scenery and reload recovery passed");
+}
+
 static void controller_progression()
 {
     for(int difficulty=0;difficulty<4;++difficulty) {
@@ -952,14 +1013,56 @@ static void rejected_assets_release_ownership()
     assert(test_heap_bytes==heap && test_heap_count==blocks && test_obj_count==objects);
 }
 
+static void boss_allocation_recovery()
+{
+    start_new_game();
+    const auto heap=test_heap_bytes,blocks=test_heap_count,objects=test_obj_count;
+    int probe;
+    auto clean=[&]() {
+        assert(!g_canvas_target && test_heap_bytes==heap && test_heap_count==blocks && test_obj_count==objects);
+        assert(scene_workspace_acquire(&probe));scene_workspace_release(&probe);
+    };
+    auto exercise=[&](auto &view) {
+        bool success=false;
+        // Fail each successive real artwork allocation, then succeed. This
+        // covers partial candidates without assuming a renderer's source layout
+        // or exact number of allocations. Cleanup/retry must always be possible.
+        for(int fail=0;fail<8 && !success;++fail) {
+            test_heap_fail_after=fail;success=view.begin();test_heap_fail_after=-1;
+            view.end();view.end();clean();
+        }
+        assert(success);
+        test_file_read_limit=0;assert(!view.begin());
+        view.end();view.end();clean();assert(test_file_read_limit==size_t(-1));
+        assert(view.begin());view.end();clean();start_new_game();
+    };
+    MimaCombatView m;exercise(m);
+    YuugenMaganCombatView y;exercise(y);
+    KikuriView k;exercise(k);
+    ElisView e;exercise(e);
+    KonngaraCombatView c;exercise(c);
+    SarielView s;exercise(s);
+    // The two transient OBJ leases fail AFTER artwork/workspace acquisition.
+    test_obj_fail_after=0;assert(!c.begin());c.end();test_obj_fail_after=-1;clean();
+    test_obj_fail_after=0;assert(!s.begin());s.end();test_obj_fail_after=-1;clean();
+    bool intro=false;
+    for(int fail=0;fail<4 && !intro;++fail) {
+        test_heap_fail_after=fail;intro=konngara_intro_play();test_heap_fail_after=-1;clean();
+    }
+    assert(intro);start_new_game();
+    std::puts("Boss assets: every artwork allocation failure, short reads, late OBJ failures, repeated cleanup and successful retry return all heap/workspace/OBJ ownership passed");
+}
+
 int main()
 {
     startup_filesystem_flow();
     startup_logo_flow();
     title_controller_flow();title_art_errors();title_orb_flow();title_touch_flow();title_tap_feedback();title_start_flow();
     initialize_irand(1234);rank=RANK_NORMAL;
+    asset_workspace_and_backgrounds();
     input_and_miss_flow();intro_continuity();sariel_hud_handoff();
     boss_scene_lifetimes();sariel_form_change_lifetimes();missile_behavior();controller_progression();rejected_assets_release_ownership();
+    boss_allocation_recovery();
     title_continue_handoffs();
     continue_state_flow();
     assert(test_vram.before==0xDEADBEEF && test_vram.after==0xDEADBEEF);

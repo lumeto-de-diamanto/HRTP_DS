@@ -4,6 +4,7 @@
 #include "camera.hpp"
 #include "canvas.hpp"
 #include "video.hpp"
+#include "asset_file.hpp"
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -53,17 +54,15 @@ bool YuugenMaganView::begin()
 {
     if(data_) return true;
     if(g_canvas_target) return false; // never steal another boss's canvas lease
-    FILE *f=std::fopen("nitro:/yuugenmagan_art.bin","rb");if(!f) return false;
+    AssetFile input;
+    if(!input.open("nitro:/yuugenmagan_art.bin",minimum,maximum)) return false;
+    const size_t size=input.size();
     u8 header[32];
-    if(std::fread(header,1,sizeof(header),f)!=sizeof(header) || std::memcmp(header,"YMG1",4) ||
-        dword(header+28)<minimum || dword(header+28)>maximum) {std::fclose(f);return false;}
-    const unsigned size=dword(header+28);
+    if(!input.read(header,sizeof(header)) || std::memcmp(header,"YMG1",4) || dword(header+28)!=size) return false;
     auto *data=static_cast<u8*>(std::malloc(size));
-    if(!data) {std::fclose(f);return false;}
+    if(!data) return false;
     std::memcpy(data,header,sizeof(header));
-    const bool read=std::fread(data+32,1,size-32,f)==size-32 && std::fgetc(f)==EOF && !std::ferror(f);
-    const bool closed=std::fclose(f)==0;
-    if(!read || !closed || !yuugenmagan_art_asset_valid(data,size) || !boss_gfx_init()) {
+    if(!input.read(data+32,size-32) || !input.finish() || !yuugenmagan_art_asset_valid(data,size) || !boss_gfx_init()) {
         std::free(data);return false;
     }
     for(int i=0;i<16;++i) saved_obj_palette_[i]=SPRITE_PALETTE[palette_bank*16+i];

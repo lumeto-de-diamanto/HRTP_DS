@@ -21,6 +21,19 @@ extern "C" size_t __wrap_fread(void *out,size_t size,size_t count,FILE *file)
     }
     return __real_fread(out,size,count,file);
 }
+#ifdef __GLIBC__
+// Fortified libc redirects reads with a known stack destination through this
+// entry point, including the new streamed background rows in sanitizer builds.
+extern "C" size_t __real___fread_chk(void *,size_t,size_t,size_t,FILE *);
+extern "C" size_t __wrap___fread_chk(void *out,size_t capacity,size_t size,size_t count,FILE *file)
+{
+    if(test_file_read_limit!=size_t(-1)) {
+        const auto limit=test_file_read_limit;test_file_read_limit=size_t(-1);
+        if(count>limit) count=limit;
+    }
+    return __real___fread_chk(out,capacity,size,count,file);
+}
+#endif
 extern "C" void *__wrap_malloc(size_t bytes)
 {
     ++test_heap_attempts;

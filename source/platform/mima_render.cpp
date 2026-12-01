@@ -4,6 +4,7 @@
 #include "orb_render.hpp"
 #include "camera.hpp"
 #include "video.hpp"
+#include "asset_file.hpp"
 #include "sprites/BossArrow.h"
 #include <cstdio>
 #include <cstdlib>
@@ -31,20 +32,14 @@ bool mima_art_asset_valid(const void *data,size_t size)
 bool MimaView::begin()
 {
     if(data_) return true;
-    FILE *input=std::fopen("nitro:/mima_art.bin","rb");
-    if(!input) return false;
+    AssetFile input;
+    if(!input.open("nitro:/mima_art.bin",asset_size,asset_size)) return false;
     u8 header[16];
-    if(std::fread(header,1,sizeof(header),input)!=sizeof(header) ||
-       std::memcmp(header,"MIM1",4) || le32(header+12)!=asset_size) {
-        std::fclose(input);return false;
-    }
+    if(!input.read(header,sizeof(header)) || std::memcmp(header,"MIM1",4) || le32(header+12)!=asset_size) return false;
     auto *data=static_cast<u8 *>(std::malloc(asset_size));
-    if(!data) { std::fclose(input);return false; }
+    if(!data) return false;
     std::memcpy(data,header,sizeof(header));
-    const bool read=std::fread(data+16,1,asset_size-16,input)==asset_size-16 &&
-        std::fgetc(input)==EOF && !std::ferror(input);
-    const bool closed=std::fclose(input)==0;
-    if(!read || !closed || !mima_art_asset_valid(data,asset_size) || !boss_gfx_init()) {
+    if(!input.read(data+16,asset_size-16) || !input.finish() || !mima_art_asset_valid(data,asset_size) || !boss_gfx_init()) {
         std::free(data);return false;
     }
     boss_render_hide();

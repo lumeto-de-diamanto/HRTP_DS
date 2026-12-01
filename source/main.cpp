@@ -100,7 +100,6 @@ static SarielOpening sariel;
 static SarielView sariel_view;
 static bool jigoku_cleared;
 static const PlayerDeathFrame *player_death_frame;
-alignas(4) static u16 regular_bomb_canvas[256*256];
 static bool regular_bomb_canvas_owned;
 
 static bool score_extend_update()
@@ -149,6 +148,14 @@ static void check_music()
     REG_MASTER_BRIGHT=0;REG_MASTER_BRIGHT_SUB=0;
     while (true)
         swiWaitForVBlank();
+}
+
+static void check_background(bool okay)
+{
+    if(okay) return;
+    music_stop();video_stage_reveal();consoleDemoInit();
+    printf("Background asset error:\n%s\n",background_error());
+    while(true) swiWaitForVBlank();
 }
 
 static void check_sariel(bool okay,const char *part)
@@ -263,8 +270,10 @@ static void render_frame()
     const bool elis_boss=stage_has_elis(current_scene,current_stage);
     const bool sariel_boss=stage_has_sariel(current_scene,current_stage);
     video_bomb_prepare(!player_death_frame && player_bomb().active(),player_bomb().frame(),frame);
-    if(!final_boss && (player_bomb().active() || video_bomb_effect_active()) && !g_canvas_target)
-        regular_bomb_canvas_owned=canvas_buffer_begin(regular_bomb_canvas);
+    if(!final_boss && (player_bomb().active() || video_bomb_effect_active()) && !g_canvas_target) {
+        regular_bomb_canvas_owned=canvas_buffer_begin(scene_workspace_acquire(&regular_bomb_canvas_owned));
+        if(!regular_bomb_canvas_owned) scene_workspace_release(&regular_bomb_canvas_owned);
+    }
     if(!final_boss && !mima_boss && !kikuri_boss && !yuugenmagan_boss && !elis_boss && !sariel_boss && !player_death_frame && !g_canvas_target) video_apply_camera();
     if(kikuri_boss) kikuri_view.prepare_combat(kikuri.state());
     stage_render_frame();
@@ -336,6 +345,7 @@ static void render_frame()
         canvas_buffer_present(true);
         if(regular_bomb_canvas_owned && !player_bomb().active() && !video_bomb_effect_active()) {
             canvas_buffer_end(true);regular_bomb_canvas_owned=false;
+            scene_workspace_release(&regular_bomb_canvas_owned);
         }
     } else {
         video_bomb_commit();
@@ -370,6 +380,7 @@ static void release_scene_renderers()
     player_death_frame=nullptr;
     if(regular_bomb_canvas_owned) {
         canvas_buffer_end();canvas_clear();regular_bomb_canvas_owned=false;
+        scene_workspace_release(&regular_bomb_canvas_owned);
     }
     konngara_view.end();mima_view.end();kikuri_view.end();yuugenmagan_view.end();
     elis_view.end();sariel_view.end();video_bomb_reset();
@@ -423,12 +434,21 @@ static void stage_load(int scene, int stage, bool preserve_sfx = false, bool pre
     current_stage = stage;
     continue_scene=scene;continue_stage=stage;continue_available=true;
 
+    // Replace the outgoing PCM bank BEFORE allocating incoming artwork. Prepare
+    // does not start/restart its clock: each approved entrance still owns play().
+    if(boss) {
+        const NativeTrackId track=final_boss ? NATIVE_ALICE : sariel_boss ? NATIVE_TENSI :
+            elis_boss ? NATIVE_KAMI2 : kikuri_boss ? NATIVE_KAMI :
+            (mima_boss || yuugenmagan_boss) ? NATIVE_LEGEND : NATIVE_POSITIVE;
+        music_prepare_track(track);check_music();
+    }
+
     // Per-scene background: its palette becomes the round palette that
     // cards/items render through (the original's ptn_load "retains the
     // current hardware palette").
     if(!regular_handoff) {
-        if (stage_has_singyoku(scene,stage)) load_boss_background();
-        else if(mima_boss) check_mima(load_mima_background(),"background");
+        if (stage_has_singyoku(scene,stage)) check_background(load_boss_background());
+        else if(mima_boss) check_background(load_mima_background());
         else if(yuugenmagan_boss) {
             // Keep native black through the one-time upload. BG2 must remain
             // unleased until its hardware title masks have finished.
@@ -437,7 +457,7 @@ static void stage_load(int scene, int stage, bool preserve_sfx = false, bool pre
         }
         else if(elis_boss) {
             check_elis(elis_view.prepare_entrance(),"background");background_set_boss_scroll();
-        } else load_background(scene);
+        } else check_background(load_background(scene));
     }
     if(sariel_boss) background_set_boss_scroll(); // RGB torus uses the same1:1 camera during pause/miss restores
     palette_apply_round();
@@ -533,7 +553,6 @@ static void stage_load(int scene, int stage, bool preserve_sfx = false, bool pre
     if(sariel_boss) {
         // Retire a previous attempt's larger SHUGEN buffer before allocating
         // first-form artwork. Preloading must not start the intro music yet.
-        check_sariel(music_prepare_track(NATIVE_TENSI),"music preload");
         check_sariel(sariel_view.begin(),"artwork");
         check_sariel(music_play_track(NATIVE_TENSI),"music");
         check_sariel(sariel_entrance_play(sariel_view),"entrance");

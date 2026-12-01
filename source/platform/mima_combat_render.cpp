@@ -77,7 +77,7 @@ bool MimaCombatView::begin(bool background_loaded)
 {
     if(active_) return true;
     if(g_canvas_target || !sprite_.begin()) return false;
-    effects_=static_cast<u16 *>(std::malloc(256*256*sizeof(u16)));
+    effects_=scene_workspace_acquire(this);
     if(!effects_) { end();return false; }
     if(!background_loaded && !load_mima_background()) { end();return false; }
     for(int i=0;i<16;++i) player_palette_[i]=SPRITE_PALETTE[i];
@@ -94,7 +94,7 @@ void MimaCombatView::end()
         for(int i=0;i<MIMA_BG_COLORS;++i) BG_PALETTE[i]=Mima_palette_fx[0][0][i];
         canvas_buffer_end();canvas_clear();
     }
-    sprite_.end();std::free(effects_);effects_=nullptr;active_=pending_=defeated_=false;
+    sprite_.end();scene_workspace_release(this);effects_=nullptr;active_=pending_=defeated_=false;
 }
 
 bool MimaCombatView::compose(const MimaPhase1State &s,const MissilePool &missiles,const u16 *override_colors)

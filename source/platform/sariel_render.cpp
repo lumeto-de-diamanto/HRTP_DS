@@ -172,8 +172,8 @@ bool SarielView::begin()
     index_ok=std::fread(indexed_,1,index_size,f)==size_t(index_size) && std::fgetc(f)==EOF && !std::ferror(f);
     const bool index_closed=std::fclose(f)==0;
     if(!index_ok || !index_closed || !sariel_indexed_asset_valid(indexed_,index_size) || dword(indexed_+8)!=3) return fail("Indexed artwork cache validation/read failed");
-    memory_=static_cast<u16*>(std::malloc(256*1024));
-    if(!memory_) return fail("Rendering RAM allocation failed: 262144 bytes");
+    memory_=scene_workspace_acquire(this);
+    if(!memory_) return fail("Rendering workspace already leased");
     f=std::fopen("nitro:/sariel_effects.bin","rb");
     if(!f) return fail("Cannot open scaled Sariel effects");
     const bool effects_ok=std::fread(effects_,1,sizeof(effects_),f)==sizeof(effects_) && std::fgetc(f)==EOF && !std::ferror(f);
@@ -1373,7 +1373,7 @@ void SarielView::end()
         video_apply_camera();bgShow(g_bg_id_background);active_=pending_=buffered_=false;
     }
     if(shield_gfx_) {oamFreeGfx(&oamMain,shield_gfx_);shield_gfx_=nullptr;}
-    std::free(memory_);std::free(data_);std::free(indexed_);memory_=nullptr;data_=nullptr;indexed_=nullptr;data_size_=0;
+    scene_workspace_release(this);std::free(data_);std::free(indexed_);memory_=nullptr;data_=nullptr;indexed_=nullptr;data_size_=0;
 }
 bool sariel_entrance_play(SarielView &view)
 {
