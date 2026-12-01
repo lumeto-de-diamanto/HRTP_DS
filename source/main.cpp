@@ -593,7 +593,9 @@ static TitleAction run_title_screen()
     if(action==TitleAction::Start) start_new_game();
     else {
         lives=title_settings.reserve_lives;rem_bombs=2;point_value=0;frame=0;
-        pellet_speed=-4;pellet_speed_frame=0;
+        // Fresh starting speed, not a new run: retain the active-frame cadence
+        // just as game-over Retry does. Title/entrance time never advances it.
+        pellet_speed=-4;
         stage_load(continue_scene,continue_stage,false,false,true);
     }
     return action;

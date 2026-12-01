@@ -501,14 +501,63 @@ static void title_tap_feedback()
     assert(title_tracks::songs[11].id==NATIVE_KAMI2 && title_tracks::songs[11].suffix);
 }
 
+static const BossHealth *attempt_boss_health()
+{
+    if(stage_has_singyoku(current_scene,current_stage)) return &singyoku_state().health;
+    if(stage_has_yuugenmagan(current_scene,current_stage)) return &yuugenmagan.state().health;
+    if(stage_has_mima(current_scene,current_stage)) return &mima.state().health;
+    if(stage_has_kikuri(current_scene,current_stage)) return &kikuri.state().health;
+    if(stage_has_elis(current_scene,current_stage)) return &elis.state().health;
+    if(stage_has_sariel(current_scene,current_stage)) return &sariel.state().health;
+    if(stage_has_konngara(current_scene,current_stage)) return &konngara.state().health;
+    return nullptr;
+}
+
+static void assert_fresh_attempt(unsigned timer)
+{
+    assert(!stage_score && score_extends.next_score()==SCORE_PER_EXTEND);
+    assert(!point_value && !frame && stage_timer==timer);
+    assert(!stage_cardcombo_cur && !stage_cardcombo_max && !stage_cards_removed_count);
+    for(int i=0;i<stage_card_count();++i) assert(stage_card(i).flag==CARD_ALIVE);
+    assert(!player_is_hit && !player_is_sliding() && !player_is_deflecting());
+    assert(!player_is_invincible() && !player_bomb().active() && !player_bomb().pending());
+    assert(player_get_state().x_position==PLAYER_LEFT_START && !orb_get_in_portal());
+    assert(!Pellets.alive_count());
+    for(bool alive:shots_get_state().alive) assert(!alive);
+    for(const auto &item:Items.point) assert(item.flag==IF_FREE);
+    for(const auto &item:Items.bomb) assert(item.flag==IF_FREE);
+    if(const auto *health=attempt_boss_health()) assert(health->hp==health->total && health->hp>0);
+}
+
+static void dirty_attempt()
+{
+    stage_score=900000;point_value=9000;frame=123;stage_timer=100;
+    stage_cardcombo_cur=7;stage_cardcombo_max=9;
+    while(score_extends.next_score()<=stage_score) score_extends.update(stage_score,lives);
+    player_update(KEY_LEFT|KEY_A,KEY_A);
+    shots_add(100,100);Pellets.add_single(100,100,0,TO_SP(1));Items.add_point(100,100);
+    orb_set_in_portal(true);
+    if(const auto *health=attempt_boss_health()) const_cast<BossHealth *>(health)->hp=1;
+    // Every regular layout has more than one card, so this cannot accidentally
+    // turn the subsequent lethal-hit probe into the stage-clear-wins path.
+    if(stage_card_count()>1) {stage_cards[0].flag=CARD_REMOVED;stage_cards_removed_count=1;}
+}
+
 static void title_continue_handoffs()
 {
     start_new_game();
     const auto heap=test_heap_bytes,blocks=test_heap_count,objects=test_obj_count,used=test_obj_used;
     for(int scene=0;scene<SCENES;++scene) for(int stage=0;stage<scene_stage_count(scene);++stage) {
         stage_load(scene,stage);
-        assert(title_script({KEY_DOWN,KEY_A})==TitleAction::Continue);
-        assert(title_script({{KEY_TOUCH,120,95}})==TitleAction::Continue);
+        const unsigned timer=stage_timer;
+        for(bool touch:{false,true}) {
+            dirty_attempt();pellet_speed=17;pellet_speed_frame=1099;
+            const auto high=hiscore;
+            assert((touch ? title_script({{KEY_TOUCH,120,95}}) : title_script({KEY_DOWN,KEY_A}))==TitleAction::Continue);
+            assert_fresh_attempt(timer);
+            assert(lives==title_settings.reserve_lives && rem_bombs==2 && rank==title_settings.rank);
+            assert(pellet_speed==-4 && pellet_speed_frame==1099 && hiscore==high);
+        }
         assert(current_scene==scene && current_stage==stage && !jigoku_cleared);
         assert(!REG_MASTER_BRIGHT && !REG_MASTER_BRIGHT_SUB);
         // Empty panel cells must be transparent after bitmap -> tile reuse.
@@ -527,6 +576,7 @@ static void title_continue_handoffs()
     title_settings=TitleSettings{};
     assert(title_script({KEY_A})==TitleAction::Start);
     assert(rank==RANK_NORMAL && lives==START_LIVES && rem_bombs==2 && music_enabled_mock);
+    assert(!pellet_speed_frame && pellet_speed==-4);
     assert(title_script({KEY_A})==TitleAction::Start);
     assert(!g_canvas_target && test_heap_bytes==heap && test_heap_count==blocks);
     assert(prepare_game_video());start_new_game();
@@ -535,6 +585,105 @@ static void title_continue_handoffs()
     for(int i=0;i<16;++i) assert(!BG_TILE_RAM(0)[i]);
     start_new_game();
     std::puts("Title: original alignment/artwork, skip-disabled navigation, touch options/play-pause, Japanese songs, every-stage Start/Continue and flat heap/OAM ownership passed");
+}
+
+static void gameover_choose(bool new_game,unsigned expected_clock)
+{
+    static bool fresh,confirmed;
+    static unsigned ticks,clock;
+    fresh=new_game;confirmed=false;ticks=0;clock=expected_clock;
+    test_vblank_hook=[](){
+        test_keys_down=test_keys_held=0;
+        if(confirmed) return;
+        // The fatal animation and prompt cannot advance the gameplay clock.
+        assert(pellet_speed_frame==clock);
+        if(player_death_frame) return;
+        ++ticks;
+        if(ticks<=2) test_keys_down=test_keys_held=KEY_A; // held attack must not confirm
+        if(ticks==4) {
+            test_keys_down=test_keys_held=fresh ? KEY_B : KEY_START;
+            confirmed=true;
+        }
+        assert(ticks<=4);
+    };
+    gameplay_tick(0,0);
+    test_vblank_hook=nullptr;test_keys_down=test_keys_held=0;
+    assert(confirmed && ticks==4);
+}
+
+static void continue_state_flow()
+{
+    start_new_game();
+    const auto heap=test_heap_bytes,blocks=test_heap_count,objects=test_obj_count,used=test_obj_used;
+    // The first active tick after title Continue must use the retained phase:
+    // 1800 - 3*200 - 2*50 = 1100, so it immediately raises -4 to -3.
+    stage_load(2,1);pellet_speed_frame=1099;
+    const auto before_title=irand_state();
+    assert(title_script({KEY_DOWN,KEY_A})==TitleAction::Continue);
+    const auto random=irand_state();
+    assert(!std::memcmp(&before_title,&random,sizeof(random)));
+    gameplay_tick(0,0); // serving freezes both clocks and the random stream
+    const auto after=irand_state();
+    assert(wait_for_shot && !frame && pellet_speed_frame==1099 && pellet_speed==-4);
+    assert(!std::memcmp(&random,&after,sizeof(random)));
+    gameplay_tick(KEY_B,KEY_B);
+    assert(!wait_for_shot && frame==1 && pellet_speed_frame==1100 && pellet_speed==-3);
+
+    // Exercise the real lethal-hit -> prompt -> reload path at every reachable
+    // checkpoint, including both routes and every boss renderer/asset owner.
+    for(int scene=0;scene<SCENES;++scene) for(int stage=0;stage<scene_stage_count(scene);++stage) {
+        stage_load(scene,stage);
+        const unsigned timer=stage_timer;
+        dirty_attempt();
+        stage_score=123456;lives=0;rem_bombs=4;pellet_speed=7;pellet_speed_frame=619;
+        const auto high=hiscore;
+        wait_for_shot=false;player_is_hit=true;
+        const unsigned clock=stage_has_singyoku(scene,stage) ? 619 : 620;
+        gameover_choose(false,clock);
+        assert(current_scene==scene && current_stage==stage && continue_available);
+        assert(continue_scene==scene && continue_stage==stage && !jigoku_cleared);
+        assert_fresh_attempt(timer);
+        assert(lives==title_settings.reserve_lives && rem_bombs==1);
+        assert(pellet_speed==-2 && pellet_speed_frame==clock && hiscore>=high);
+        assert(!REG_MASTER_BRIGHT && !REG_MASTER_BRIGHT_SUB);
+        stage_load(0,0);
+        assert(test_heap_bytes==heap && test_heap_count==blocks && test_obj_count==objects && test_obj_used==used);
+    }
+    // Below the continue ceiling, subtract five raw units and clamp at -15.
+    for(int speed:{-2,-4,-14,-15}) {
+        stage_load(0,1);lives=0;rem_bombs=4;pellet_speed=speed;pellet_speed_frame=619;
+        const auto before=irand_state();irand(); // only the fatal animation's pose draw
+        const auto expected=irand_state();irand_restore(before);
+        player_is_hit=true;gameover_choose(false,619); // serving: no active tick
+        const auto after=irand_state();assert(!std::memcmp(&expected,&after,sizeof(after)));
+        assert(pellet_speed==std::max(-15,speed-5) && pellet_speed_frame==619);
+    }
+    stage_load(0,1);lives=0;rem_bombs=4;pellet_speed=-4;pellet_speed_frame=1149;
+    player_is_hit=true;gameover_choose(false,1149);
+    assert(pellet_speed==-9 && pellet_speed_frame==1149);
+    gameplay_tick(KEY_B,KEY_B); // restored 3 reserves + 1 bomb => cycle 1150
+    assert(pellet_speed==-8 && pellet_speed_frame==1150);
+    // A reset score must re-earn the FIRST extend, not retain the old cursor.
+    stage_score=SCORE_PER_EXTEND-1;
+    assert(!score_extend_update());++stage_score;
+    const int reserves=lives;
+    assert(score_extend_update() && lives==reserves+1 && !score_extend_update());
+    stage_load(0,2,false,true);
+    assert(stage_score==SCORE_PER_EXTEND && score_extends.next_score()==2*SCORE_PER_EXTEND);
+    assert(pellet_speed_frame==1150); // ordinary progression and dev jumps retain the clock
+    assert(stage_navigate(KEY_SELECT,KEY_RIGHT) && pellet_speed_frame==1150);
+    assert(!stage_score && score_extends.next_score()==SCORE_PER_EXTEND);
+
+    // NEW GAME from Game Over clears the route/checkpoint and run clock but HI
+    // survives, just as it does when starting over from the title.
+    stage_load(4,2);dirty_attempt();lives=0;stage_score=123456;pellet_speed_frame=619;
+    const auto high=hiscore;
+    player_is_hit=true;gameover_choose(true,619);
+    assert(current_scene==0 && current_stage==0 && continue_scene==0 && continue_stage==0);
+    assert(lives==title_settings.reserve_lives && rem_bombs==2 && pellet_speed==-4 && !pellet_speed_frame);
+    assert(hiscore>=high && !stage_score && score_extends.next_score()==SCORE_PER_EXTEND);
+    assert(test_heap_bytes==heap && test_heap_count==blocks && test_obj_count==objects && test_obj_used==used);
+    std::puts("Continue: both routes/all checkpoints, real fatal Retry/New Game, resource/score/extend resets, retained HI and pellet cadence, frozen serve/death/menu and flat ownership passed");
 }
 
 static void input_and_miss_flow()
@@ -812,6 +961,7 @@ int main()
     input_and_miss_flow();intro_continuity();sariel_hud_handoff();
     boss_scene_lifetimes();sariel_form_change_lifetimes();missile_behavior();controller_progression();rejected_assets_release_ownership();
     title_continue_handoffs();
+    continue_state_flow();
     assert(test_vram.before==0xDEADBEEF && test_vram.after==0xDEADBEEF);
     assert(test_sub_vram.before==0xC0FFEE11 && test_sub_vram.after==0xC0FFEE11);
     std::puts("Game flow: input/serve/miss/extend, full boss controllers, all boss resource handoffs, rejected assets, kanji continuity and Sariel HUD-strip regressions passed");
