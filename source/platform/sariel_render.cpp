@@ -1349,9 +1349,9 @@ bool SarielView::defeat(const SarielOpeningState &s)
     for(unsigned i=0;i<count;++i) BG_PALETTE[i]=0;
     work_.palette_writes+=count;++work_.defeat_palette_steps;
     REG_MASTER_BRIGHT=master; // never alter sub-screen brightness or blend owner
-    // Only text returns on the centered black scene. Combat stays retired until
-    // end() restores the prior layer/window ownership on navigation/new game.
-    REG_WININ=defeat_window_;bgShow(0);return true;
+    // Keep HUD/text retired through the post-defeat hold and ending handoff.
+    // end() restores the saved layer/window ownership under native black.
+    return true;
 }
 void SarielView::end()
 {

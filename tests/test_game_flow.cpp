@@ -1053,6 +1053,8 @@ static void boss_allocation_recovery()
     std::puts("Boss assets: every artwork allocation failure, short reads, late OBJ failures, repeated cleanup and successful retry return all heap/workspace/OBJ ownership passed");
 }
 
+#include "test_endings.cpp"
+
 int main()
 {
     startup_filesystem_flow();
@@ -1065,6 +1067,7 @@ int main()
     boss_allocation_recovery();
     title_continue_handoffs();
     continue_state_flow();
+    ending_script_rules();ending_lifecycles();ending_dev_previews();ending_asset_failures();
     assert(test_vram.before==0xDEADBEEF && test_vram.after==0xDEADBEEF);
     assert(test_sub_vram.before==0xC0FFEE11 && test_sub_vram.after==0xC0FFEE11);
     std::puts("Game flow: input/serve/miss/extend, full boss controllers, all boss resource handoffs, rejected assets, kanji continuity and Sariel HUD-strip regressions passed");

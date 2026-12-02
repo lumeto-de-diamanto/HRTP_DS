@@ -15,4 +15,5 @@ PRODUCTION_CHARS = (
     '！＃＆（）＊－．／０１２３４５６７８９？'
     'ＡＢＣＤＥＦＧＨＩＪＫＬＭＮＯＰＱＲＳＴＵＶＷＸＹＺ＿'
     'ａｂｃｄｅｆｇｈｉｊｋｌｍｎｏｐｑｒｓｔｕｖｗｘｙｚ～'
+    'えだてほよカ事宇宙球理真誰願「」' # Original Japanese ending annotations/dialogue.
 )

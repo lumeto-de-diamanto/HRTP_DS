@@ -41,7 +41,7 @@ The separate music test ROM can also be built with `make native-audio`.
 ## Checks
 
 * `make test` — final-game gameplay/physics, controls, resource/error handling,
-  audio runtime behavior, title menus/Continue handoffs, and targeted kanji/Sariel
+  audio runtime behavior, title/Continue/ending handoffs, and targeted kanji/Sariel
   intro regressions.
 * `make sanitize` — the portable behavior checks under AddressSanitizer/UBSan.
   Fixed-address ARM7 service and music-adapter models run in normal mode only.
@@ -90,9 +90,10 @@ still run every time: test results are never cached. `make clean` clears the cac
   * [x] Start-up screen
   * [x] Title screen and menu
   * [x] Round results
-  * [ ] Endings and credits
+  * [x] Endings and credits
   * [ ] Score table/game over
   * [ ] Game results
+  * [ ] Language select
 * [ ] Miscellanea
   * [x] Icon
   * [ ] Smooth transitions (transitions to be added as scenes are added)
@@ -102,6 +103,9 @@ still run every time: test results are never cached. `make clean` clears the cac
     * [ ] From game over screen to regular stage
     * [ ] From game over screen to boss stage
     * [x] From main menu to game
+* [ ] Languages
+  * [ ] Japanese
+  * [ ] English
 
 ## Layout
 
@@ -124,6 +128,10 @@ Current controls:
 * **X**, or **A + B twice** — bomb.
 * **START** — pause/resume.
 * **SELECT + d-pad** — dev stage navigator (←/→: stage, ↑/↓: scene)
+
+* **SELECT + A/B** — preview Makai's good/bad ending during gameplay.
+* **SELECT + X/Y** — preview Jigoku's good/bad ending during gameplay.
+  Previews return to title without changing the run's Continue checkpoint or history.
 
 ## AI disclaimer
 

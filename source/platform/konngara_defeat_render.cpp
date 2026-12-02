@@ -228,9 +228,7 @@ bool KonngaraCombatView::defeat(bool hit_flash)
         previous=frame;first=false;
     }
     std::fclose(file);
-    // Last scroll/reset is black. Restore text inks for the route-clear message,
-    // retaining the black scene until normal cleanup.
-    for(int i=208;i<256;++i) BG_PALETTE[i]=bg_palette_[i];
-    bgShow(0);
+    // Last scroll/reset is black. Keep BG0/HUD retired until end() restores
+    // their ownership under black; there is no route-clear text panel anymore.
     return true;
 }

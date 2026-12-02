@@ -124,6 +124,48 @@ class RomRuntimeTests(unittest.TestCase):
         self.assertTrue(any(blob[offset:]))
         self.assertLess(len(blob), 192*1024)  # one packed texture, not an animation sequence
 
+    def test_ending_pictures_fit_without_cropping_or_runtime_allocation(self):
+        names = 'ED1A ED1B ED1C ED1D ED1E ED2A ED3A ED3B ED4A ED5A ED5B ED5C ENDB_A ENDB_B'.split()
+        expected = {f'ending_{name}.bin' for name in names}
+        self.assertEqual({name for name in self.files if name.startswith('ending_')}, expected)
+        for name in expected:
+            blob = self.files[name]
+            magic, width, height, source_width, source_height, pictures, bpp, size = struct.unpack_from('<8s6HI', blob)
+            self.assertEqual(magic, b'HREND1\0\0')
+            self.assertEqual((width, height, source_width, source_height, pictures, bpp), (256, 160, 320, 200, 4, 4))
+            self.assertEqual(width * source_height, height * source_width)
+            self.assertTrue(width <= 256 and height <= 192)
+            self.assertEqual(size, len(blob))
+            self.assertEqual(size, 24 + 32 + pictures * width * height * bpp // 8)
+            self.assertLessEqual(size, 256 * 1024)  # existing fixed scene workspace
+            self.assertTrue(all(color < 0x8000 for color in struct.unpack_from('<16H', blob, 24)))
+
+    def test_ending_animation_keeps_unchanged_picture_regions_stable(self):
+        import numpy as np
+        from PIL import Image, ImageFilter
+        from grp_to_bin import decode_grp
+        # Relational visual regression, not a golden image: equal source
+        # neighborhoods must keep their displayed colors between animation cels.
+        # A conservative independent9x9 halo covers the production cubic kernel.
+        for name in ('ED1C', 'ED1D', 'ED5A'):
+            source, _, shape = decode_grp((Path('assets/hdi_dump') / (name + '.GRP')).read_bytes())
+            self.assertEqual(shape, (400, 640))
+            source = np.asarray(source, dtype=np.uint8)
+            quarters = [source[(i//2)*200:(i//2+1)*200, (i%2)*320:(i%2+1)*320] for i in range(4)]
+            blob = self.files[f'ending_{name}.bin']
+            colors = np.array(struct.unpack_from('<16H', blob, 24))
+            packed = np.frombuffer(blob, dtype=np.uint8, offset=56).reshape(4, 160, 128)
+            pixels = np.empty((4, 160, 256), dtype=np.uint8)
+            pixels[:, :, 0::2] = packed & 15
+            pixels[:, :, 1::2] = packed >> 4
+            for cel in range(1, 4):
+                for previous in range(cel):
+                    changed = Image.fromarray((quarters[cel] != quarters[previous]).astype(np.uint8) * 255)
+                    halo = changed.filter(ImageFilter.MaxFilter(9)).resize((256, 160), Image.Resampling.NEAREST)
+                    same = np.asarray(halo) == 0
+                    self.assertFalse(np.any(colors[pixels[cel][same]] != colors[pixels[previous][same]]),
+                                     f'{name} cels{previous}/{cel}: unchanged artwork shimmers')
+
     def test_boss_and_resident_audio_fit_actual_ds_heap(self):
         link = Path('build/arm9.map').read_text()
         def address(symbol):

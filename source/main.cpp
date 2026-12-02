@@ -55,6 +55,8 @@
 #include "kikuri_render.hpp"
 #include "yuugenmagan_combat_render.hpp"
 #include "elis_render.hpp"
+#include "ending_render.hpp"
+#include "main/run_history.hpp"
 #include "backgrounds/MimaPaletteFx.h"
 
 #include "stagedat/stagedat0.h"
@@ -99,6 +101,10 @@ static ElisView elis_view;
 static SarielOpening sariel;
 static SarielView sariel_view;
 static bool jigoku_cleared;
+static RunHistory run_history;
+static bool ending_pending;
+static bool ending_preview,ending_preview_good;
+static EndingRoute ending_route=EndingRoute::Makai;
 static const PlayerDeathFrame *player_death_frame;
 static bool regular_bomb_canvas_owned;
 
@@ -414,7 +420,7 @@ static void stage_load(int scene, int stage, bool preserve_sfx = false, bool pre
     text_layer_clear();
     bgSetScroll(g_bg_id_canvas,0,0);
     release_scene_renderers();
-    jigoku_cleared=false;
+    jigoku_cleared=false;ending_pending=false;ending_preview=false;
     upper_hud_invalidate();
     // Route confirmation must survive into the new scene's title glyphs.
     // Other boundaries cancel stale effects; music never owns SFX channels.
@@ -574,6 +580,7 @@ static void stage_load(int scene, int stage, bool preserve_sfx = false, bool pre
 
 static void start_new_game()
 {
+    run_history={};ending_pending=false;ending_preview=false;
     lives=title_settings.reserve_lives;rem_bombs=2;point_value=0;
     pellet_speed=-4; // ReC98 to_pellet_speed(-0.1)
     frame=0;
@@ -611,6 +618,7 @@ static TitleAction run_title_screen()
     if(!prepare_game_video()) return TitleAction::Error;
     if(action==TitleAction::Start) start_new_game();
     else {
+        run_history.record(stage_score);
         lives=title_settings.reserve_lives;rem_bombs=2;point_value=0;frame=0;
         // Fresh starting speed, not a new run: retain the active-frame cadence
         // just as game-over Retry does. Title/entrance time never advances it.
@@ -618,6 +626,31 @@ static TitleAction run_title_screen()
         stage_load(continue_scene,continue_stage,false,false,true);
     }
     return action;
+}
+
+static void finish_route(EndingRoute route)
+{
+    run_history.record(stage_score);
+    ending_route=route;ending_pending=true;ending_preview=false;jigoku_cleared=true;
+}
+
+static bool run_ending_screen()
+{
+    // Finish the approved boss movie before taking over the displays. Release
+    // all large art/OBJ/canvas leases under black BEFORE ending/music loading.
+    // Retire bomb brightness first, so its cleanup cannot undo that black hold
+    // when a developer preview interrupts a live bomb.
+    player_bomb_cancel();video_bomb_reset();
+    video_stage_fade_out(REG_MASTER_BRIGHT,REG_MASTER_BRIGHT_SUB);
+    release_scene_renderers();sfx_stop();
+    const bool preview=ending_preview;
+    if(!ending_run(ending_route,preview ? ending_preview_good : run_history.good_ending())) {
+        application_error=ending_error();return false;
+    }
+    ending_pending=false;ending_preview=false;title_requested=true;
+    if(preview) jigoku_cleared=false;
+    else continue_available=false;
+    return true;
 }
 
 static void player_death_animate(bool fatal)
@@ -685,11 +718,7 @@ static void gameplay_tick(uint16_t keys_held,uint16_t keys_down)
                 check_konngara(konngara_view.defeat(konngara.state().health.invincible),"defeat");
                 score_extend_update(); // include the lethal-hit 50000, after the frozen defeat
                 for(int f=0;f<120;++f) swiWaitForVBlank(); // source ending handoff delay
-                text_layer_clear();
-                text_layer_puts(7,4,"JIGOKU CLEARED",TEXT_PAL_WHITE);
-                text_layer_puts(3,6,"ENDING NOT IMPLEMENTED",TEXT_PAL_WHITE);
-                text_layer_puts(4,9,"A/B/START: NEW GAME",TEXT_PAL_WHITE);
-                jigoku_cleared=true;
+                finish_route(EndingRoute::Jigoku);
                 return;
             }
             konngara.update_lasers();
@@ -816,11 +845,7 @@ static void gameplay_tick(uint16_t keys_held,uint16_t keys_down)
                     check_sariel(sariel_view.defeat(sariel.state()),"defeat");
                     score_extend_update(); // Konngara policy: after the frozen movie
                     for(int f=0;f<120;++f) swiWaitForVBlank();
-                    text_layer_clear();
-                    text_layer_puts(7,4,"MAKAI CLEARED",TEXT_PAL_WHITE);
-                    text_layer_puts(3,6,"ENDING NOT IMPLEMENTED",TEXT_PAL_WHITE);
-                    text_layer_puts(4,9,"A/B/START: NEW GAME",TEXT_PAL_WHITE);
-                    jigoku_cleared=true; // shared terminal route-clear gate
+                    finish_route(EndingRoute::Makai);
                     return;
                 }
                 check_sariel(false,"unexpected combat phase");
@@ -867,6 +892,7 @@ static void gameplay_tick(uint16_t keys_held,uint16_t keys_down)
         if(stage_score>hiscore) hiscore=stage_score;
         player_death_animate(fatal);
         if(fatal) {
+            run_history.use_continue(current_scene,stage_score);
             const bool retry=gameover_menu_run();
             music_stop();
             if(retry) {
@@ -917,6 +943,19 @@ static void gameplay_tick(uint16_t keys_held,uint16_t keys_down)
     camera.follow(player_center_x());render_frame();
 }
 
+static bool ending_preview_navigate(uint16_t held,uint16_t down)
+{
+    if(!(held&KEY_SELECT)) return false;
+    const unsigned choice=down&(KEY_A|KEY_B|KEY_X|KEY_Y);
+    if(!choice || (choice&(choice-1))) return false; // one fresh ending choice
+    ending_route=choice&(KEY_A|KEY_B) ? EndingRoute::Makai : EndingRoute::Jigoku;
+    ending_preview_good=choice&(KEY_A|KEY_X);
+    ending_preview=true;ending_pending=true;jigoku_cleared=true;
+    // Preview consumes no credit, score, resources, gameplay tick or checkpoint.
+    // On return, title Continue can still restart this run's current stage.
+    return true;
+}
+
 static bool stage_navigate(uint16_t held,uint16_t down)
 {
     if(!(held&KEY_SELECT)) return false;
@@ -957,12 +996,13 @@ int main(int argc, char **argv)
             }
             continue;
         }
-        if(jigoku_cleared) {
-            swiWaitForVBlank();scanKeys();
-            if(keysDown()&(KEY_A|KEY_B|KEY_START)) {
-                continue_available=false;title_requested=true;
+        if(ending_pending) {
+            if(!run_ending_screen()) {
+                consoleDemoInit();printf("Ending error:\n%s\n",application_error);
+                REG_MASTER_BRIGHT=0;REG_MASTER_BRIGHT_SUB=0;
+                while(true) swiWaitForVBlank();
             }
-            continue; // terminal route-clear state, never loop Stage20 to16
+            continue; // no gameplay resumes between final hit, ending and title
         }
         // Konngara composes during visible time and commits at the END of the
         // frame. Do not add a second VBlank wait and halve its gameplay rate.
@@ -972,7 +1012,7 @@ int main(int argc, char **argv)
         uint16_t keys_held = keysHeld();
         uint16_t keys_down = keysDown();
 
-        if(stage_navigate(keys_held,keys_down)) continue;
+        if(ending_preview_navigate(keys_held,keys_down) || stage_navigate(keys_held,keys_down)) continue;
 
         // START pauses; confirmed pause-menu QUIT returns to the title.
         if (keys_down & KEY_START) {
