@@ -56,6 +56,7 @@
 #include "yuugenmagan_combat_render.hpp"
 #include "elis_render.hpp"
 #include "ending_render.hpp"
+#include "verdict_render.hpp"
 #include "main/run_history.hpp"
 #include "backgrounds/MimaPaletteFx.h"
 
@@ -104,6 +105,9 @@ static bool jigoku_cleared;
 static RunHistory run_history;
 static bool ending_pending;
 static bool ending_preview,ending_preview_good;
+static bool verdict_only_preview,verdict_sample_preview;
+static unsigned verdict_sample_index,verdict_sample_family;
+static VerdictRun verdict_sample_run;
 static EndingRoute ending_route=EndingRoute::Makai;
 static const PlayerDeathFrame *player_death_frame;
 static bool regular_bomb_canvas_owned;
@@ -580,7 +584,7 @@ static void stage_load(int scene, int stage, bool preserve_sfx = false, bool pre
 
 static void start_new_game()
 {
-    run_history={};ending_pending=false;ending_preview=false;
+    run_history={};ending_pending=false;ending_preview=false;verdict_only_preview=false;
     lives=title_settings.reserve_lives;rem_bombs=2;point_value=0;
     pellet_speed=-4; // ReC98 to_pellet_speed(-0.1)
     frame=0;
@@ -631,7 +635,26 @@ static TitleAction run_title_screen()
 static void finish_route(EndingRoute route)
 {
     run_history.record(stage_score);
-    ending_route=route;ending_pending=true;ending_preview=false;jigoku_cleared=true;
+    ending_route=route;ending_pending=true;ending_preview=false;verdict_only_preview=false;jigoku_cleared=true;
+}
+
+static VerdictRun verdict_snapshot()
+{
+    VerdictRun run;
+    run.score=stage_score>0 ? unsigned(stage_score) : 0;
+    run.highest=run_history.highest_score>stage_score ? unsigned(run_history.highest_score) : run.score;
+    for(unsigned i=0;i<4;++i) run.continues[i]=run_history.continues[i];
+    run.difficulty=rank;run.players=title_settings.reserve_lives+1;run.route=ending_route;
+    return run;
+}
+
+static unsigned verdict_random_family()
+{
+    // Cosmetic stream only: title flavor must not consume the gameplay RNG,
+    // particularly when a developer returns to the preserved checkpoint.
+    static uint32_t state=uint32_t(time(nullptr))^0x68525450u;
+    state=state*1664525u+1013904223u;
+    return (state>>16)%3;
 }
 
 static bool run_ending_screen()
@@ -644,10 +667,13 @@ static bool run_ending_screen()
     video_stage_fade_out(REG_MASTER_BRIGHT,REG_MASTER_BRIGHT_SUB);
     release_scene_renderers();sfx_stop();
     const bool preview=ending_preview;
-    if(!ending_run(ending_route,preview ? ending_preview_good : run_history.good_ending())) {
+    const auto result=verdict_only_preview && verdict_sample_preview ? verdict_sample_run : verdict_snapshot();
+    if(!verdict_only_preview && !ending_run(ending_route,preview ? ending_preview_good : run_history.good_ending())) {
         application_error=ending_error();return false;
     }
-    ending_pending=false;ending_preview=false;title_requested=true;
+    const unsigned family=verdict_only_preview && verdict_sample_preview ? verdict_sample_family : verdict_random_family();
+    if(!verdict_run(result,family)) {application_error=verdict_error();return false;}
+    ending_pending=false;ending_preview=false;verdict_only_preview=false;title_requested=true;
     if(preview) jigoku_cleared=false;
     else continue_available=false;
     return true;
@@ -946,13 +972,31 @@ static void gameplay_tick(uint16_t keys_held,uint16_t keys_down)
 static bool ending_preview_navigate(uint16_t held,uint16_t down)
 {
     if(!(held&KEY_SELECT)) return false;
+    if(down&(KEY_L|KEY_R)) return false;
     const unsigned choice=down&(KEY_A|KEY_B|KEY_X|KEY_Y);
     if(!choice || (choice&(choice-1))) return false; // one fresh ending choice
     ending_route=choice&(KEY_A|KEY_B) ? EndingRoute::Makai : EndingRoute::Jigoku;
     ending_preview_good=choice&(KEY_A|KEY_X);
+    verdict_only_preview=false;
     ending_preview=true;ending_pending=true;jigoku_cleared=true;
     // Preview consumes no credit, score, resources, gameplay tick or checkpoint.
     // On return, title Continue can still restart this run's current stage.
+    return true;
+}
+
+static bool verdict_preview_navigate(uint16_t held,uint16_t down)
+{
+    if(!(held&KEY_SELECT)) return false;
+    const unsigned choice=down&(KEY_A|KEY_B|KEY_X|KEY_Y|KEY_L|KEY_R);
+    if(choice!=KEY_L && choice!=KEY_R) return false;
+    ending_route=current_scene && !(current_scene&1) ? EndingRoute::Jigoku : EndingRoute::Makai;
+    verdict_only_preview=ending_preview=ending_pending=jigoku_cleared=true;
+    verdict_sample_preview=choice==KEY_R;
+    if(verdict_sample_preview) {
+        const unsigned selected=verdict_sample_index;
+        verdict_sample_index=(verdict_sample_index+1)%18;
+        verdict_sample_family=selected/6;verdict_sample_run=verdict_preview_sample(selected%6);
+    }
     return true;
 }
 
@@ -1012,7 +1056,7 @@ int main(int argc, char **argv)
         uint16_t keys_held = keysHeld();
         uint16_t keys_down = keysDown();
 
-        if(ending_preview_navigate(keys_held,keys_down) || stage_navigate(keys_held,keys_down)) continue;
+        if(verdict_preview_navigate(keys_held,keys_down) || ending_preview_navigate(keys_held,keys_down) || stage_navigate(keys_held,keys_down)) continue;
 
         // START pauses; confirmed pause-menu QUIT returns to the title.
         if (keys_down & KEY_START) {

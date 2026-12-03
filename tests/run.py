@@ -160,7 +160,7 @@ def host_tests(args):
             sources += sorted(str(p) for p in Path('source/engine').glob(pattern))
         sources += eng('main/stage/stageobj', 'main/stage/card', 'main/stage/item', 'main/stage/timer', 'main/random', 'main/bonus')
         sources += [f'source/platform/{name}.cpp' for name in (
-            'startup_filesystem startup_logo title_render ending_render camera canvas video tiles stage_render background upper_hud hud_render font16x16 subscreen '
+            'startup_filesystem startup_logo title_render ending_render verdict_render camera canvas video tiles stage_render background upper_hud hud_render font16x16 subscreen '
             'player_render orb_render shot_render item_render pellet_render popup boss_render '
             'palette_fx text_layer stage_entrance boss_gfx konngara_combat_render konngara_defeat_render '
             'konngara_intro_render menu_render bomb_render round_results mima_render mima_combat_render '

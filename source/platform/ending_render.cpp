@@ -14,7 +14,6 @@
 namespace {
 constexpr unsigned width=256,height=160,top=16,picture_bytes=width*height/2;
 constexpr unsigned asset_bytes=24+32+4*picture_bytes;
-constexpr unsigned confirm=KEY_A|KEY_B|KEY_START|KEY_TOUCH;
 char error[192];
 unsigned word(const u8 *p) {return p[0]|(p[1]<<8);}
 unsigned dword(const u8 *p) {return word(p)|(word(p+2)<<16);}
@@ -163,19 +162,10 @@ public:
         }
         hold(cue.frames);return true;
     }
-    void acknowledge() {
-        tick();
-        constexpr char prompt[]="A/B/START or touch: TITLE";
-        constexpr int left=(256-(sizeof(prompt)-1)*8)/2;
-        for(unsigned i=0;i<sizeof(prompt)-1;++i) glyph(left+i*8,168,prompt[i]);
-        bool released=false;
-        while(true) {
-            tick();scanKeys();
-            if(!(keysHeld()&confirm)) released=true;
-            if(released && (keysDown()&confirm)) break;
-        }
-        music_fade_out_nonblock();
-        for(int i=1;i<=20;++i) {tone_=100-i*5;tick();REG_MASTER_BRIGHT_SUB=brightness(tone_);}
+    void finish() {
+        // Original automatic verdict handoff: fade the final held image, keep
+        // ST1 running after good credits, and let the verdict own confirmation.
+        for(int i=1;i<=20;++i) {tone_=100-i*5;tick();REG_MASTER_BRIGHT_SUB=brightness(tone_);hold(9);}
     }
 };
 }
@@ -196,6 +186,7 @@ bool ending_run(EndingRoute route,bool good)
     if(route!=EndingRoute::Makai && route!=EndingRoute::Jigoku) return fail("Invalid ending route");
     EndingView view;
     if(!view.begin() || !ending_sequence(route,good,view)) {music_stop();return false;}
-    view.acknowledge();music_stop();return true;
+    if(!good) music_fade_out_nonblock(); // original end_done(): retire IRIS under the outgoing fade
+    view.finish();return true;
 }
 const char *ending_error() {return error;}

@@ -1,5 +1,7 @@
 // Included by the real application/controller harness. No saved images/audio.
 #include "main/ending_subtitles.hpp"
+#include "fonts/font8x16.h"
+#include "test_verdict.cpp"
 
 namespace {
 // Reviewed text-bearing cels, independent of the renderer's lookup.
@@ -63,7 +65,7 @@ struct SubtitleProbe {
         assert(!std::memcmp(BG_BMP_RAM_SUB(0)+8*256,raster,sizeof(raster)));
     }
     static void finished(EndingRoute route,bool good) {
-        assert(position==frames.size()+26); // acknowledgment + unchanged exit fade
+        assert(position==frames.size()+200); // automatic original-speed verdict fade
         using T=EndingSubtitle;
         for(unsigned i=1;i<unsigned(T::Count);++i) {
             const auto text=T(i);
@@ -189,6 +191,7 @@ struct EndingProbe {
     }
     static void tick() {
         test_keys_down=test_keys_held=0;
+        if(!test_bgs[2].visible) {VerdictProbe::tick();return;}
         if(test_bgs[2].type!=BgType_Bmp16 || (test_bgs[2].map!=0 && test_bgs[2].map!=8) || test_bgs[6].type!=BgType_Bmp16) return;
         assert(++ticks<16000);
         SubtitleProbe::tick();
@@ -289,14 +292,16 @@ static void ending_lifecycles()
         EndingProbe::game_frame=frame;EndingProbe::speed_frame=pellet_speed_frame;EndingProbe::score=stage_score;
         EndingProbe::black=EndingProbe::white=EndingProbe::picture=EndingProbe::cached=false;
         SubtitleProbe::prepare(route,good);
+        VerdictProbe::prepare(verdict_snapshot());
         title_track_calls.clear();title_track_trace=true;test_heap_fail_after=0;
         test_vblank_hook=EndingProbe::tick;
         assert(run_ending_screen());
         test_vblank_hook=nullptr;test_keys_down=test_keys_held=0;test_heap_fail_after=-1;title_track_trace=false;
         assert(EndingProbe::cached && std::rename("nitro:/ending_ED1A.saved","nitro:/ending_ED1A.bin")==0);
-        assert(EndingProbe::acknowledgment==5 && EndingProbe::black && EndingProbe::white && EndingProbe::picture);
+        VerdictProbe::finished();
+        assert(EndingProbe::black && EndingProbe::white && EndingProbe::picture);
         SubtitleProbe::finished(route,good);
-        assert(title_track_calls.size()==(good ? 2u : 1u) && title_track_calls[0]==NATIVE_IRIS);
+        assert(title_track_calls.size()==(good ? 3u : 2u) && title_track_calls[0]==NATIVE_IRIS);
         if(good) assert(title_track_calls[1]==NATIVE_ST1);
         assert(!playing && !music_enabled_mock && !ending_pending && !continue_available && title_requested);
         assert(test_heap_attempts==attempts && test_obj_attempts==obj_attempts);
@@ -347,12 +352,14 @@ static void ending_dev_previews()
     EndingProbe::game_frame=clock;EndingProbe::speed_frame=speed_clock;EndingProbe::score=score;
     EndingProbe::black=EndingProbe::white=EndingProbe::picture=EndingProbe::cached=false;
     SubtitleProbe::prepare(EndingRoute::Makai,true);
+    VerdictProbe::prepare(verdict_snapshot());
     title_track_calls.clear();title_track_trace=true;test_vblank_hook=EndingProbe::tick;
     assert(run_ending_screen());
     test_vblank_hook=nullptr;title_track_trace=false;test_keys_down=test_keys_held=0;
     SubtitleProbe::finished(EndingRoute::Makai,true);
     assert(EndingProbe::cached && std::rename("nitro:/ending_ED1A.saved","nitro:/ending_ED1A.bin")==0);
-    assert(title_track_calls.size()==2 && title_track_calls[1]==NATIVE_ST1);
+    VerdictProbe::finished();
+    assert(title_track_calls.size()==3 && title_track_calls[1]==NATIVE_ST1 && title_track_calls[2]==NATIVE_ST1);
     assert(continue_available && continue_scene==scene && continue_stage==stage && title_requested && !jigoku_cleared && !ending_preview);
     assert(stage_score==score && frame==clock && pellet_speed_frame==speed_clock && !run_history.good_ending());
     assert(run_history.highest_score==history.highest_score && !std::memcmp(run_history.continues,history.continues,sizeof(history.continues)));

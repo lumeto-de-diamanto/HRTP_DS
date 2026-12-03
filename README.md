@@ -92,7 +92,7 @@ still run every time: test results are never cached. `make clean` clears the cac
   * [x] Round results
   * [x] Endings and credits
   * [ ] Score table/game over
-  * [ ] Game results
+  * [x] Game results
   * [ ] Language select
 * [ ] Miscellanea
   * [x] Icon
@@ -131,7 +131,8 @@ Current controls:
 
 * **SELECT + A/B** — preview Makai's good/bad ending during gameplay.
 * **SELECT + X/Y** — preview Jigoku's good/bad ending during gameplay.
-  Previews return to title without changing the run's Continue checkpoint or history.
+* **SELECT + L** — preview results using the current run's statistics.
+* **SELECT + R** — preview the next of all 18 original verdict titles with sample statistics.
 
 ## AI disclaimer
 

@@ -1067,7 +1067,7 @@ int main()
     boss_allocation_recovery();
     title_continue_handoffs();
     continue_state_flow();
-    ending_script_rules();ending_lifecycles();ending_dev_previews();ending_asset_failures();
+    verdict_math_rules();ending_script_rules();ending_lifecycles();ending_dev_previews();ending_asset_failures();verdict_previews_and_failures();
     assert(test_vram.before==0xDEADBEEF && test_vram.after==0xDEADBEEF);
     assert(test_sub_vram.before==0xC0FFEE11 && test_sub_vram.after==0xC0FFEE11);
     std::puts("Game flow: input/serve/miss/extend, full boss controllers, all boss resource handoffs, rejected assets, kanji continuity and Sariel HUD-strip regressions passed");

@@ -90,8 +90,7 @@ template<class Sink> bool ending_sequence(EndingRoute route,bool good,Sink &sink
             w.picture(S::ED4A,2);w.fade(200,100,5);w.wait(200);w.picture(S::ED4A,3,100);
         }
         w.caption(T::Bad,0);w.caption(makai ? T::BadMakai : T::BadJigoku,1);w.wait(300);
-        // Verdict/score registration is a separate screen. Keep the last bad
-        // ending visible for acknowledgment, then the caller fades to title.
+        // The renderer fades this final hold into the separate verdict screen.
         return w.okay();
     }
 

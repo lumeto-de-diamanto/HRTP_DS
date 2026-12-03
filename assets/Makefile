@@ -36,6 +36,7 @@ HDI_FILES += $(HDI_DUMP_DIR)/TOUHOU.DAT
 HDI_FILES += $(HDI_DUMP_DIR)/OP_WIN.GRP
 ENDING_NAMES := ED1A ED1B ED1C ED1D ED1E ED2A ED3A ED3B ED4A ED5A ED5B ED5C ENDB_A ENDB_B
 HDI_FILES += $(addprefix $(HDI_DUMP_DIR)/,$(addsuffix .GRP,$(ENDING_NAMES)))
+HDI_FILES += $(HDI_DUMP_DIR)/ENDM_A.GRP
 ENDING_BINS := $(addprefix $(NITROFS_DIR)/ending_,$(addsuffix .bin,$(ENDING_NAMES)))
 PACKFILE_NAMES := MIKO.PTN MIKO_AC2.BOS MIKO_AC.BOS STG.PTN KUZI1.GRC KUZI2.GRC BOSS1.BOS BOSS1_2.BOS BOSS1_3.BOS BOSS3_1.BOS BOSS3_2.BOS BOSS8_1.BOS BOSS8_E1.BOS BOSS8_E2.BOS $(addprefix STAGE,$(addsuffix .DAT,$(SCENES)))
 PACKFILE_NAMES += BOSS3_M.PTN
@@ -100,6 +101,13 @@ assets: $(SPRITES_DIR)/SarielLeaf.h
 assets: $(BACKGROUND_DIR)/NitroError.h
 assets: $(SPRITES_DIR)/StartupLogo.h
 assets: $(NITROFS_DIR)/title.bin
+assets: $(NITROFS_DIR)/verdict.bin $(FONT_DIR)/VerdictText.h
+
+$(NITROFS_DIR)/verdict.bin: $(HDI_DUMP_DIR)/ENDM_A.GRP $(TOOLS_DIR)/verdict_to_bin.py $(TOOLS_DIR)/grp_to_bin.py
+	$(PYTHON) $(TOOLS_DIR)/verdict_to_bin.py $< $@
+
+$(FONT_DIR)/VerdictText.h: $(TOOLS_DIR)/verdict_text_to_h.py $(TOOLS_DIR)/font16x16.py
+	$(PYTHON) $(TOOLS_DIR)/verdict_text_to_h.py $@
 assets: $(NITROFS_DIR)/licenses/TitleFonts-OFL.txt
 assets: $(ENDING_BINS)
 

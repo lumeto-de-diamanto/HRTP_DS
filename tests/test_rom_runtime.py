@@ -166,6 +166,35 @@ class RomRuntimeTests(unittest.TestCase):
                     self.assertFalse(np.any(colors[pixels[cel][same]] != colors[pixels[previous][same]]),
                                      f'{name} cels{previous}/{cel}: unchanged artwork shimmers')
 
+    def test_verdict_preserves_complete_unscaled_portrait_across_both_screens(self):
+        import numpy as np
+        from grp_to_bin import decode_grp
+        blob = self.files['verdict.bin']
+        magic, width, height, pw, ph, x, y, size = struct.unpack_from('<8s6HI', blob)
+        self.assertEqual((magic, width, height, size), (b'HRVART1\0', 256, 384, len(blob)))
+        self.assertEqual(size, 56 + width*height//2)
+        self.assertLess(size, 256*1024)
+        source, palette, shape = decode_grp(Path('assets/hdi_dump/ENDM_A.GRP').read_bytes())
+        self.assertEqual(shape, (400, 640))
+        source = np.asarray(source, dtype=np.uint8)
+        rgb = np.asarray(palette, dtype=np.uint8)
+        ys, xs = np.nonzero(np.any(rgb[source] != 0, axis=2))
+        left, top, right, bottom = xs.min(), ys.min(), xs.max()+1, ys.max()+1
+        self.assertEqual((pw, ph), (right-left, bottom-top))
+        self.assertEqual((x, y), ((width-pw)//2, (height-ph)//2))
+        packed = np.frombuffer(blob, dtype=np.uint8, offset=56)
+        output = np.empty(width*height, dtype=np.uint8)
+        output[0::2], output[1::2] = packed & 15, packed >> 4
+        output = output.reshape(height, width)
+        self.assertTrue(np.array_equal(output[y:y+ph, x:x+pw], source[top:bottom, left:right]),
+                        'verdict artwork was rescaled or lost source pixels')
+        colors = struct.unpack_from('<16H', blob, 24)
+        self.assertEqual(colors, tuple((r>>5) | ((g>>5)<<5) | ((b>>5)<<10) for r, g, b in palette))
+        self.assertTrue(any(colors[i] for row in output[:192] for i in row))
+        self.assertTrue(any(colors[i] for row in output[192:] for i in row))
+        matte = np.ones((height, width), dtype=bool);matte[y:y+ph, x:x+pw] = False
+        self.assertTrue(all(colors[i] == 0 for i in output[matte]))
+
     def test_boss_and_resident_audio_fit_actual_ds_heap(self):
         link = Path('build/arm9.map').read_text()
         def address(symbol):
