@@ -13,7 +13,3 @@ bool pause_menu_run();
 // Displays the source x10 components; B/A acknowledge. Caller awards it once;
 // drawing and input polling never mutate the score.
 void stagebonus_run(const StageBonus &bonus, int stage_num);
-
-// Temporary user-approved prompt after the source game-over burst. True retries
-// this stage, false starts a new run; original artwork/continue UI comes later.
-bool gameover_menu_run();

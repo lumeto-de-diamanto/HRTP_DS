@@ -39,6 +39,8 @@ BUILDDIR	:= build/$(NAME)
 ELF		:= build/$(NAME).elf
 DUMP		:= build/$(NAME).dump
 MAP		:= build/$(NAME).map
+FLASH_ELF := build/arm9_flashcart.elf
+FLASH_STORE := build/arm9_flashcart/score_store.o
 
 # Tools
 # -----
@@ -138,7 +140,20 @@ DEPS		:= $(OBJS:.o=.d)
 
 .PHONY: all clean dump
 
-all: $(ELF)
+all: $(ELF) $(FLASH_ELF)
+
+# Only the storage adapter varies. Gameplay, renderers, audio and assets are
+# compiled once. Separate objects/dependencies prevent backend cache poisoning.
+$(BUILDDIR)/source/platform/score_store.cpp.o: CXXFLAGS += -DHRTP_SAVE_EMULATOR
+
+$(FLASH_STORE): source/platform/score_store.cpp $(HEADERS_ASSETS)
+	@echo "  CXX.9   $< (flashcart)"
+	@$(MKDIR) -p $(@D)
+	$(V)$(CXX) $(CXXFLAGS) -DHRTP_SAVE_FLASHCART -MMD -MP -c $(if $(filter 1,$(COMPDB)),-MJ $(@:.o=.cc.json)) -o $@ $<
+
+$(FLASH_ELF): $(filter-out $(BUILDDIR)/source/platform/score_store.cpp.o,$(OBJS)) $(FLASH_STORE)
+	@echo "  LD.9    $@"
+	$(V)$(LD) -o $@ $^ $(LDFLAGS) -Wl,-Map,build/arm9_flashcart.map
 
 $(ELF): $(OBJS)
 	@echo "  LD.9    $@"
@@ -152,7 +167,7 @@ dump: $(DUMP)
 
 clean:
 	@echo "  CLEAN.9"
-	$(V)$(RM) $(ELF) $(DUMP) $(MAP) $(BUILDDIR)
+	$(V)$(RM) $(ELF) $(DUMP) $(MAP) $(BUILDDIR) $(FLASH_ELF) build/arm9_flashcart.map build/arm9_flashcart
 
 ifeq ($(COMPDB),1)
 # Add an additional dependency to the "all" rule
@@ -244,3 +259,4 @@ $(SOURCES_S) $(SOURCES_C) $(SOURCES_CPP): $(HEADERS_ASSETS)
 # --------------------------------------
 
 -include $(DEPS)
+-include $(FLASH_STORE:.o=.d)

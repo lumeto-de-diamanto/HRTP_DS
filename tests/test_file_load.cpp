@@ -8,6 +8,7 @@
 #include <cstdlib>
 #include <cstring>
 #include <initializer_list>
+#include <unistd.h>
 
 namespace {
 enum Failure {None,Open,SeekEnd,Tell,Empty,TooLarge,SeekStart,Read,ReadSecond,Stream,Trailing,Close,Overread,Incomplete,Abandon};
@@ -15,7 +16,9 @@ Failure failure;
 int handles,closes,reads;
 FILE *open_file(const char *,const char *) {
     if(failure==Open) {errno=ENOENT;return nullptr;}
-    FILE *file=std::tmpfile();assert(file);
+    // Real close/seek/read semantics, but never libc's external temp directory.
+    char path[]="asset-reader-XXXXXX";const int fd=mkstemp(path);assert(fd>=0);
+    FILE *file=fdopen(fd,"w+b");assert(file);assert(unlink(path)==0);
     assert(std::fwrite("fixture!",1,8,file)==8);++handles;return file;
 }
 int seek_file(FILE *file,long offset,int origin) {

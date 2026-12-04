@@ -102,6 +102,10 @@ assets: $(BACKGROUND_DIR)/NitroError.h
 assets: $(SPRITES_DIR)/StartupLogo.h
 assets: $(NITROFS_DIR)/title.bin
 assets: $(NITROFS_DIR)/verdict.bin $(FONT_DIR)/VerdictText.h
+assets: $(FONT_DIR)/ScoreText.h
+
+$(FONT_DIR)/ScoreText.h: $(TOOLS_DIR)/score_text_to_h.py $(TOOLS_DIR)/font16x16.py
+	$(PYTHON) $(TOOLS_DIR)/score_text_to_h.py $@
 
 $(NITROFS_DIR)/verdict.bin: $(HDI_DUMP_DIR)/ENDM_A.GRP $(TOOLS_DIR)/verdict_to_bin.py $(TOOLS_DIR)/grp_to_bin.py
 	$(PYTHON) $(TOOLS_DIR)/verdict_to_bin.py $< $@

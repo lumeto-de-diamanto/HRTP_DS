@@ -82,9 +82,10 @@ class VerdictView {
         number(y,value);hold(30);
     }
 public:
+    bool keep_visible_=false;
     ~VerdictView() {
         if(data_) {
-            REG_MASTER_BRIGHT=0x8010;REG_MASTER_BRIGHT_SUB=0x8010;
+            if(!keep_visible_) {REG_MASTER_BRIGHT=0x8010;REG_MASTER_BRIGHT_SUB=0x8010;}
             REG_BLDCNT=0;REG_BLDCNT_SUB=0;video_set_fade(0);
         }
         scene_workspace_release(this);
@@ -124,7 +125,7 @@ public:
         }
         return true;
     }
-    void present(const VerdictRun &run,unsigned family) {
+    void present(const VerdictRun &run,unsigned family,bool keep_visible) {
         using namespace verdict_text;
         wide(56,16,Game,0x7fff,true);ascii(136,16," ver1.10",true);hold(30);
         const char *ranks[]={"EASY","NORMAL","HARD","LUNATIC"};
@@ -144,6 +145,7 @@ public:
         // and a second fresh press; no original 2000-frame auto-dismissal.
         armed_=false;
         while(!frame()) {}
+        if(keep_visible) {keep_visible_=true;return;}
         music_fade_out_nonblock();
         for(int i=1;i<=20;++i) {
             frame();const u16 tone=0x8000|((i*16+10)/20);
@@ -163,13 +165,13 @@ bool verdict_art_asset_valid(const void *data,size_t size)
     for(unsigned i=0;i<16;++i) if(word(p+24+i*2)&~0x1ce7u) return false; // quarter-bright RGB555
     return true;
 }
-bool verdict_run(const VerdictRun &run,unsigned family)
+bool verdict_run(const VerdictRun &run,unsigned family,bool keep_visible)
 {
     error[0]=0;
     if(unsigned(run.difficulty)>=4 || run.players<3 || run.players>7 || family>=3 ||
        (run.route!=EndingRoute::Makai && run.route!=EndingRoute::Jigoku)) return fail("Invalid verdict selection");
     VerdictView view;
     if(!view.begin()) {music_stop();return false;}
-    view.present(run,family);music_stop();return true;
+    view.present(run,family,keep_visible);music_stop();return true;
 }
 const char *verdict_error() {return error;}

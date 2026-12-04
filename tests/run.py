@@ -136,12 +136,16 @@ def host_tests(args):
 
     def run(name, sources, includes=base, link=(), arguments=(), cwd=None):
         requests.append((name, sources, includes, link))
+        if cwd is None:
+            cwd = CACHE / 'runtime' / name
+        Path(cwd).mkdir(parents=True, exist_ok=True)
         actions.append((builder.directory / name, arguments, cwd))
 
     def eng(*names):
         return [f'source/engine/{name}.cpp' for name in names]
 
     if selected('gameplay'):
+        run('score_backup', ['tests/test_score_backup.cpp'])
         run('timer', ['tests/test_timer.cpp', *eng('main/stage/timer')])
         run('card_scoring', ['tests/test_card_scoring.cpp', *eng('main/stage/card')])
         projectiles = eng('main/player/orb', 'main/player/shot', 'main/bullet/pellet', 'main/math/vector', 'main/math/trig')
@@ -160,14 +164,14 @@ def host_tests(args):
             sources += sorted(str(p) for p in Path('source/engine').glob(pattern))
         sources += eng('main/stage/stageobj', 'main/stage/card', 'main/stage/item', 'main/stage/timer', 'main/random', 'main/bonus')
         sources += [f'source/platform/{name}.cpp' for name in (
-            'startup_filesystem startup_logo title_render ending_render verdict_render camera canvas video tiles stage_render background upper_hud hud_render font16x16 subscreen '
+            'startup_filesystem startup_logo title_render ending_render verdict_render score_render score_store camera canvas video tiles stage_render background upper_hud hud_render font16x16 subscreen '
             'player_render orb_render shot_render item_render pellet_render popup boss_render '
             'palette_fx text_layer stage_entrance boss_gfx konngara_combat_render konngara_defeat_render '
             'konngara_intro_render menu_render bomb_render round_results mima_render mima_combat_render '
             'mima_entrance mima_defeat_render kikuri_render kikuri_entrance kikuri_defeat_render '
             'yuugenmagan_render yuugenmagan_combat_render yuugenmagan_defeat_render '
             'elis_render elis_entrance elis_defeat_render sariel_render').split()]
-        runtime = CACHE / 'runtime'
+        runtime = CACHE / 'runtime' / 'game_flow'
         destination = runtime / 'nitro:'
         destination.mkdir(parents=True, exist_ok=True)
         # The real generated ROM resources are enough. No independent full-frame
@@ -179,16 +183,16 @@ def host_tests(args):
         for track in ('tensi', 'shugen'):
             shutil.copyfile(Path('nitrofs/audio/native') / (track + '.nsq'),
                             music_directory / (track + '.nsq'))
-        run('game_flow', sources, graphics, ['-Wl,--wrap=malloc,--wrap=free,--wrap=fread,--wrap=__fread_chk'], cwd=runtime)
+        run('game_flow', sources, graphics, ['-Wl,--wrap=malloc,--wrap=free,--wrap=fread,--wrap=__fread_chk,--wrap=fwrite,--wrap=fflush,--wrap=fclose'], cwd=runtime)
 
     if selected('audio'):
         run('lfo', ['tests/test_audio_lfo.cpp'], ['tools'])
         run('sfx', ['tests/test_native_sfx.cpp'], ['.', 'native_audio/service_stubs', 'tools'],
-            ['-Wl,--wrap=memalign,--wrap=fread'], ['nitrofs/audio/sfx.bin'])
+            ['-Wl,--wrap=memalign,--wrap=fread'], [str(ROOT / 'nitrofs/audio/sfx.bin')])
         run('sfx_hooks', ['tests/test_sfx_gameplay_hooks.cpp', *eng('main/player/shot', 'main/stage/card', 'main/stage/item', 'main/random')])
         tracks = json.loads(Path('audio/tracks.json').read_text())['tracks']
         run('music_engine', ['tests/test_music_engine.cpp'], ['.', 'tools'], arguments=[
-            f'nitrofs/audio/native/{track["id"]}.nsq' for track in tracks if track.get('playable', True)])
+            str(ROOT / f'nitrofs/audio/native/{track["id"]}.nsq') for track in tracks if track.get('playable', True)])
         if args.mode != 'sanitize':
             # Actual production ARM7 service and ARM9 music adapter. Fixed RAM
             # addresses conflict with sanitizer shadow memory; run these once.
@@ -214,6 +218,9 @@ def main():
     os.chdir(ROOT)
     os.environ.setdefault('UBSAN_OPTIONS', 'halt_on_error=1')
     CACHE.mkdir(parents=True, exist_ok=True)
+    scratch = CACHE / 'scratch'
+    scratch.mkdir(exist_ok=True)
+    os.environ['TMPDIR'] = str(scratch)  # compiler/linker children also stay in the project
     with (CACHE / 'runner.lock').open('w') as lock:
         fcntl.flock(lock, fcntl.LOCK_EX)
         if args.mode == 'release':

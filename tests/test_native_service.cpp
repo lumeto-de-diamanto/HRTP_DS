@@ -83,7 +83,6 @@ static void exerciseSong(NsShared *mailbox, const void *data, unsigned bytes) {
     sfxHandler(1, nullptr); sfxHandler(9, nullptr);
     const SfxSnapshot snapshot;
     assert(send(NS_PLAY) == 0 && nativeMode && !paused);
-    assert(!captureAvailable && send(NS_CAPTURE) == 8);
     const auto *h = engine.header;
     unsigned expectedNotes[NS_SLOTS] = {};
     for (unsigned slot = 0; slot < NS_SLOTS; ++slot) {

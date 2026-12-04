@@ -37,7 +37,9 @@ ARM7DIR		:= arm7
 # Build artfacts
 # --------------
 
-ROM		:= $(NAME).nds
+EMULATOR_ROM := $(NAME)_emulator.nds
+FLASHCART_ROM := $(NAME)_flashcart.nds
+ROMS := $(EMULATOR_ROM) $(FLASHCART_ROM)
 
 # Targets
 # -------
@@ -49,10 +51,21 @@ ROM		:= $(NAME).nds
 MDT_TOOLS ?= tools/deps/mdt-tools
 HOST_CXX ?= g++
 YMFM ?= tools/deps/ymfm
+# Bound independent asset conversions/native compilation like the host runner.
+# An explicit -j (including -j1) or inherited jobserver remains authoritative.
+BUILD_JOBS ?= $(shell python3 -c 'import os; print(min(8, len(os.sched_getaffinity(0))))')
+SUBMAKE_JOBS = $(if $(filter -j% --jobs% --jobserver%,$(MAKEFLAGS)),,-j$(BUILD_JOBS))
 export PYTHONDONTWRITEBYTECODE := 1
 export PYTHONPATH := $(CURDIR)/tools:$(CURDIR)$(if $(PYTHONPATH),:$(PYTHONPATH))
+# Toolchain scratch is project-local too, including cold asset/ARM builds.
+export TMPDIR := $(CURDIR)/build/tmp
 
-all: $(ROM)
+all: $(ROMS)
+
+$(TMPDIR):
+	$(V)mkdir -p "$@"
+
+assets native-soundtrack native-sfx arm7 test sanitize check-release: | $(TMPDIR)
 
 TEST_SUITE ?= all
 TEST_RUNNER = python3 -B tests/run.py --suite $(TEST_SUITE) --cxx "$(HOST_CXX)" --blocksds "$(BLOCKSDS)"
@@ -80,19 +93,19 @@ native-sfx: assets
 
 clean:
 	@echo "  CLEAN"
-	$(V)$(RM) build hrtp_ds.nds hrtp_native_audio.nds nitrofs/audio
+	$(V)$(RM) build hrtp_ds.nds $(ROMS) hrtp_native_audio.nds nitrofs/audio
 
 assets:
-	$(V)$(MAKE) -f assets/Makefile assets --no-print-directory
+	$(V)$(MAKE) $(SUBMAKE_JOBS) -f assets/Makefile assets --no-print-directory
 
 assets-clean:
 	$(V)$(MAKE) -f assets/Makefile assets-clean --no-print-directory
 
 arm9: assets native-soundtrack native-sfx
-	$(V)+$(MAKE) -f Makefile.arm9 COMPDB=$(COMPDB) --no-print-directory
+	$(V)+$(MAKE) $(SUBMAKE_JOBS) -f Makefile.arm9 COMPDB=$(COMPDB) --no-print-directory
 
 arm7:
-	$(V)+$(MAKE) -f Makefile.arm7 COMPDB=$(COMPDB) --no-print-directory
+	$(V)+$(MAKE) $(SUBMAKE_JOBS) -f Makefile.arm7 COMPDB=$(COMPDB) --no-print-directory
 
 ifeq ($(COMPDB),1)
 all: compile_commands.json
@@ -109,11 +122,19 @@ else
     GAME_FULL_TITLE := $(GAME_TITLE);$(GAME_SUBTITLE);$(GAME_AUTHOR)
 endif
 
-$(ROM): arm9 arm7
+$(EMULATOR_ROM): arm9 arm7
 	@echo "  NDSTOOL $@"
 	$(V)$(BLOCKSDS)/tools/ndstool/ndstool -c $@ \
 		-7 build/arm7.elf -9 build/arm9.elf \
-		-h 0x4000 -uc 0 \
+		-h 0x4000 -uc 0 -g HRTJ 00 HRtP \
+		-b $(GAME_ICON) "$(GAME_FULL_TITLE)" \
+		-d $(NITROFSDIR) $(NDSTOOL_ARGS)
+
+$(FLASHCART_ROM): arm9 arm7
+	@echo "  NDSTOOL $@"
+	$(V)$(BLOCKSDS)/tools/ndstool/ndstool -c $@ \
+		-7 build/arm7.elf -9 build/arm9_flashcart.elf \
+		-h 0x4000 -uc 0 -g '####' 00 HRtP \
 		-b $(GAME_ICON) "$(GAME_FULL_TITLE)" \
 		-d $(NITROFSDIR) $(NDSTOOL_ARGS)
 
@@ -121,7 +142,7 @@ sdimage:
 	@echo "  MKFATIMG $(SDIMAGE) $(SDROOT)"
 	$(V)$(BLOCKSDS)/tools/mkfatimg/mkfatimg -t $(SDROOT) $(SDIMAGE)
 
-dldipatch: $(ROM)
-	@echo "  DLDIPATCH $(ROM)"
+dldipatch: $(FLASHCART_ROM)
+	@echo "  DLDIPATCH $(FLASHCART_ROM)"
 	$(V)$(BLOCKSDS)/tools/dldipatch/dldipatch patch \
-		$(BLOCKSDS)/sys/dldi_r4/r4tf.dldi $(ROM)
+		$(BLOCKSDS)/sys/dldi_r4/r4tf.dldi $(FLASHCART_ROM)

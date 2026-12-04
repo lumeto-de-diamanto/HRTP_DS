@@ -57,6 +57,8 @@
 #include "elis_render.hpp"
 #include "ending_render.hpp"
 #include "verdict_render.hpp"
+#include "score_render.hpp"
+#include "score_store.hpp"
 #include "main/run_history.hpp"
 #include "backgrounds/MimaPaletteFx.h"
 
@@ -111,6 +113,17 @@ static VerdictRun verdict_sample_run;
 static EndingRoute ending_route=EndingRoute::Makai;
 static const PlayerDeathFrame *player_death_frame;
 static bool regular_bomb_canvas_owned;
+static int difficulty_session_hi[4]{};
+static rank_t hi_difficulty=RANK_NORMAL;
+
+static void select_difficulty_hi()
+{
+    if(unsigned(hi_difficulty)<4 && hiscore>difficulty_session_hi[hi_difficulty]) difficulty_session_hi[hi_difficulty]=hiscore;
+    hi_difficulty=rank;
+    const auto saved=score_book().entries[rank][0].score;
+    const int saved_hi=saved>0x7fffffffu ? 0x7fffffff : int(saved);
+    hiscore=difficulty_session_hi[rank]>saved_hi ? difficulty_session_hi[rank] : saved_hi;
+}
 
 static bool score_extend_update()
 {
@@ -589,6 +602,7 @@ static void start_new_game()
     pellet_speed=-4; // ReC98 to_pellet_speed(-0.1)
     frame=0;
     pellet_speed_frame=0;
+    select_difficulty_hi();
     stage_load(0,0);
 }
 
@@ -616,9 +630,16 @@ static TitleAction run_title_screen()
         video_stage_fade_out(REG_MASTER_BRIGHT,REG_MASTER_BRIGHT_SUB);
         player_bomb_cancel();release_scene_renderers();sfx_stop();music_stop();
     }
-    const TitleAction action=title_menu_run(title_settings,continue_available);
+    TitleAction action;
+    do {
+        action=title_menu_run(title_settings,continue_available);
+        if(action==TitleAction::Scores && score_screen_run(title_settings.rank)==ScoreScreenResult::Error) {
+            application_error=score_screen_error();return TitleAction::Error;
+        }
+    } while(action==TitleAction::Scores);
     if(action==TitleAction::Error) {application_error=title_error();return action;}
     rank=title_settings.rank;
+    select_difficulty_hi();
     if(!prepare_game_video()) return TitleAction::Error;
     if(action==TitleAction::Start) start_new_game();
     else {
@@ -657,6 +678,24 @@ static unsigned verdict_random_family()
     return (state>>16)%3;
 }
 
+static ScoreEntry score_snapshot(bool cleared)
+{
+    ScoreEntry entry;entry.score=stage_score>0 ? unsigned(stage_score) : 0;
+    std::memcpy(entry.name,score_default_name,sizeof(entry.name));
+    entry.stage=cleared ? 20 : global_stage_num();entry.cleared=cleared;
+    entry.route=cleared ? (ending_route==EndingRoute::Makai ? ScoreRoute::Makai : ScoreRoute::Jigoku) :
+        current_scene==0 ? ScoreRoute::Shrine : (current_scene&1) ? ScoreRoute::Makai : ScoreRoute::Jigoku;
+    return entry;
+}
+
+static void check_score_screen(bool okay)
+{
+    if(okay) return;
+    music_stop();consoleDemoInit();REG_MASTER_BRIGHT=0;REG_MASTER_BRIGHT_SUB=0;
+    printf("Score screen error:\n%s\n",score_screen_error());
+    while(true) swiWaitForVBlank();
+}
+
 static bool run_ending_screen()
 {
     // Finish the approved boss movie before taking over the displays. Release
@@ -672,7 +711,12 @@ static bool run_ending_screen()
         application_error=ending_error();return false;
     }
     const unsigned family=verdict_only_preview && verdict_sample_preview ? verdict_sample_family : verdict_random_family();
-    if(!verdict_run(result,family)) {application_error=verdict_error();return false;}
+    if(!verdict_run(result,family,!preview)) {application_error=verdict_error();return false;}
+    if(!preview) {
+        const auto entry=score_snapshot(true);
+        if(score_screen_run(rank,&entry,false,ScoreEntrance::KeepBackdrop)==ScoreScreenResult::Error) {application_error=score_screen_error();return false;}
+    }
+    music_stop();
     ending_pending=false;ending_preview=false;verdict_only_preview=false;title_requested=true;
     if(preview) jigoku_cleared=false;
     else continue_available=false;
@@ -918,16 +962,23 @@ static void gameplay_tick(uint16_t keys_held,uint16_t keys_down)
         if(stage_score>hiscore) hiscore=stage_score;
         player_death_animate(fatal);
         if(fatal) {
+            const auto entry=score_snapshot(false);
+            player_bomb_cancel();video_bomb_reset();video_stage_fade_out(REG_MASTER_BRIGHT,REG_MASTER_BRIGHT_SUB);
+            release_scene_renderers();sfx_stop();
             run_history.use_continue(current_scene,stage_score);
-            const bool retry=gameover_menu_run();
+            const auto choice=score_gameover_run(rank,entry);
+            check_score_screen(choice!=ContinueResult::Error);
             music_stop();
-            if(retry) {
+            if(choice==ContinueResult::Retry) {
                 lives=title_settings.reserve_lives;rem_bombs=1;point_value=0;frame=0;
                 // ReC98 continue_menu: lower the raw speed offset toward -2.
                 pellet_speed=pellet_speed>-2 ? -2 : pellet_speed-5;
                 if(pellet_speed<-15) pellet_speed=-15;
-                stage_load(current_scene,current_stage);
-            } else start_new_game();
+                if(!prepare_game_video()) {consoleDemoInit();printf("%s\n",application_error);while(true) swiWaitForVBlank();}
+                // Re-enter through the complete title mask, as title Continue
+                // does: bitmap results replaced every gameplay VRAM layer.
+                stage_load(current_scene,current_stage,false,false,true);
+            } else {stage_score=0;title_requested=true;}
             return;
         } else {
             player_miss(); // full attack-state reset, timer extension and grace
@@ -1019,6 +1070,7 @@ static bool stage_navigate(uint16_t held,uint16_t down)
 int main(int argc, char **argv)
 {
     if (!startup_filesystem_init()) return 0;
+    score_store_init(argc>0 && argv ? argv[0] : nullptr);
 
     initialize_irand(time(NULL));
     startup_logo_play(unsigned(time(NULL)));

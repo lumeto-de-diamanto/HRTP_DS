@@ -25,7 +25,13 @@ Once everything is set up, simply type:
 make
 ```
 
-The rom file `hrtp_ds.nds` will then appear.
+The build produces two ROMs:
+
+* **`hrtp_ds_emulator.nds`** — Slot-1 EEPROM saving, with no SD image required.
+* **`hrtp_ds_flashcart.nds`** — FAT-file saving through the flashcart's DLDI driver.
+
+**Don't run the emulator ROM on a physical flashcart or unrelated cartridge.**
+It deliberately accesses cartridge backup memory.
 
 To repeat a fully cold build in a disposable copy, `make clean assets-clean`
 removes both compiled outputs and extracted/converted assets, then `make` rebuilds
@@ -41,11 +47,11 @@ The separate music test ROM can also be built with `make native-audio`.
 ## Checks
 
 * `make test` — final-game gameplay/physics, controls, resource/error handling,
-  audio runtime behavior, title/Continue/ending handoffs, and targeted kanji/Sariel
-  intro regressions.
+  audio runtime behavior, title/Continue/ending handoffs, score storage/input/layout
+  and failure recovery, and targeted kanji/Sariel intro regressions.
 * `make sanitize` — the portable behavior checks under AddressSanitizer/UBSan.
   Fixed-address ARM7 service and music-adapter models run in normal mode only.
-* `make check-release` — build the gameplay ROM and verify its boot header,
+* `make check-release` — build both gameplay ROMs and verify their boot headers,
   executable/memory ranges, required resources and audio-container bounds.
 
 For focused host runs, append `TEST_SUITE=gameplay`, `graphics` or `audio` to
@@ -91,7 +97,7 @@ still run every time: test results are never cached. `make clean` clears the cac
   * [x] Title screen and menu
   * [x] Round results
   * [x] Endings and credits
-  * [ ] Score table/game over
+  * [x] Score table/game over and name registration
   * [x] Game results
   * [ ] Language select
 * [ ] Miscellanea
@@ -100,9 +106,10 @@ still run every time: test results are never cached. `make clean` clears the cac
     * [x] Between two regular stages
     * [x] From a regular stage to a boss stage
     * [x] From boss defeat results to regular stage
-    * [ ] From game over screen to regular stage
-    * [ ] From game over screen to boss stage
+    * [x] From game over screen to regular stage
+    * [x] From game over screen to boss stage
     * [x] From main menu to game
+    * [ ] Startup
 * [ ] Languages
   * [ ] Japanese
   * [ ] English

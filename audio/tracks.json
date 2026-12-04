@@ -8,7 +8,7 @@
     {"id": "st3", "source": "ST3.MDT", "aliases": [], "role": "Makai scene 3", "looping": true},
     {"id": "st4", "source": "ST4.MDT", "aliases": [], "role": "Jigoku scene 4", "looping": true},
     {"id": "st5", "source": "ST5.MDT", "aliases": [], "role": "Makai scene 5", "looping": true},
-    {"id": "st7", "source": "ST7.MDT", "aliases": ["ZIPANGU.MDT"], "role": "shipped unused track / music room", "looping": true},
+    {"id": "st7", "source": "ST7.MDT", "aliases": ["ZIPANGU.MDT"], "role": "score table, name registration, Game Over/Continue; music room", "looping": true},
     {"id": "positive", "source": "POSITIVE.MDT", "aliases": [], "role": "SinGyoku boss", "looping": true},
     {"id": "legend", "source": "LEGEND.MDT", "aliases": [], "role": "YuugenMagan and Mima bosses", "looping": true},
     {"id": "kami", "source": "KAMI.MDT", "aliases": [], "role": "Kikuri boss", "looping": true},

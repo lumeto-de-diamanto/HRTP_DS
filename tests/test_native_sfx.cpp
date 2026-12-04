@@ -4,6 +4,7 @@
 #include <cassert>
 #include <vector>
 #include <fstream>
+#include <string>
 #include <unistd.h>
 #include <cerrno>
 #if defined(__SANITIZE_ADDRESS__)
@@ -167,7 +168,7 @@ static void assertFreed(const void *pointer) {
 }
 
 static void clientTests() {
-    char path[] = "/tmp/opencode/native-sfx-test-XXXXXX";
+    char path[] = "native-sfx-test-XXXXXX";
     const int fd = mkstemp(path);
     assert(fd >= 0);
     FILE *file = fdopen(fd, "wb");
@@ -231,7 +232,7 @@ static void clientTests() {
 }
 
 static void fadeClientTests() {
-    char path[]="/tmp/opencode/native-fade-test-XXXXXX";
+    char path[]="native-fade-test-XXXXXX";
     const int fd=mkstemp(path);assert(fd>=0);
     FILE *file=fdopen(fd,"wb");
     // This test models transport/lifetime only; ARM7 parser/real-song tests
@@ -261,12 +262,13 @@ static void fadeClientTests() {
 
 static void musicLoadDiagnosticsTests() {
     using native_audio::LoadFailure;
-    char path[]="/tmp/opencode/native-load-test-XXXXXX";
+    char path[]="native-load-test-XXXXXX";
     const int fd=mkstemp(path);assert(fd>=0);FILE *file=fdopen(fd,"wb");
     const auto data=bank();const size_t bytes=data.size()*4;
     assert(file && std::fwrite(data.data(),4,data.size(),file)==data.size() && std::fclose(file)==0);
     native_audio::Client client;assert(client.init());void *shared=testSharedAddress;
-    assert(!client.load("/tmp/opencode/missing-native-load-file.nsq"));
+    const auto missing=std::string(path)+".missing.nsq";
+    assert(!client.load(missing.c_str()));
     assert(client.loadDiagnostics().failure==LoadFailure::Open && client.loadDiagnostics().error_number==ENOENT);
     assert(client.load(path));const void *old=client.data();
     fail_aligned_bytes=bytes;assert(!client.load(path));

@@ -167,9 +167,9 @@ void draw(const TitleMenu &menu)
     clear_menu();
     const u16 inactive=0x8000|RGB15(19,4,4),disabled=0x8000|RGB15(10,10,10);
     if(menu.page==TitlePage::Main) {
-        const char *labels[]={"START","CONTINUE","OPTION"};
-        const int left[]={82,58,74};
-        for(int i=0;i<3;++i) text(left[i],TitleLayout::row_y(menu.page,i),labels[i],
+        const char *labels[]={"START","CONTINUE","OPTION","SCORE"};
+        const int left[]={82,58,74,82};
+        for(int i=0;i<4;++i) text(left[i],TitleLayout::row_y(menu.page,i),labels[i],
             i==1 && !menu.can_continue ? disabled : i==menu.selection ? 0xffff : inactive,true);
     } else if(menu.page==TitlePage::Options) {
         const char *ranks[]={" EASY ","NORMAL"," HARD ","LUNATIC"};
@@ -249,7 +249,7 @@ TitleAction title_menu_run(TitleSettings &settings,bool can_continue)
             input.tapped=TitleLayout::hit(menu.page,touch.px,touch.py);
         }
         const bool navigation_tap=input.tapped>=0 &&
-            ((menu.page==TitlePage::Main && input.tapped<3 && (input.tapped!=1 || menu.can_continue)) ||
+            ((menu.page==TitlePage::Main && input.tapped<4 && (input.tapped!=1 || menu.can_continue)) ||
              (menu.page==TitlePage::Options && input.tapped>=3 && input.tapped<5) ||
              (menu.page==TitlePage::Music && input.tapped==1));
         if(navigation_tap) {
@@ -271,7 +271,7 @@ TitleAction title_menu_run(TitleSettings &settings,bool can_continue)
         if(action==TitleAction::PauseTrack) music_pause();
         if(action==TitleAction::ResumeTrack) music_resume();
         if(!okay || music_error()[0]) {fail(music_error());return TitleAction::Error;}
-        if(action==TitleAction::Start || action==TitleAction::Continue) {
+        if(action==TitleAction::Start || action==TitleAction::Continue || action==TitleAction::Scores) {
             fade(true);release_input();music_stop();return action;
         }
         if(input.vertical || input.horizontal || input.confirm || input.cancel || input.tapped>=0) draw(menu);

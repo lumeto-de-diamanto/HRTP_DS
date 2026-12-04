@@ -129,7 +129,7 @@ extern int stage_obstacle_total;
 
 // Game state (score/combo live here until the HUD arrives in M3)
 extern int stage_score;
-extern int hiscore; // session high score (save data comes with M6)
+extern int hiscore; // selected difficulty's saved/session high score
 extern int stage_cardcombo_cur;
 extern int stage_cardcombo_max;
 

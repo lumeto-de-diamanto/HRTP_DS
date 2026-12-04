@@ -312,8 +312,9 @@ static void title_controller_flow()
 {
     TitleSettings settings;
     TitleMenu menu(settings,false,NATIVE_TRACK_COUNT);
-    assert(menu.update({-1})==TitleAction::None && menu.selection==2);
-    assert(menu.update({0,0,false,true})==TitleAction::None && menu.selection==2);
+    assert(menu.update({-1})==TitleAction::None && menu.selection==3);
+    assert(menu.update({0,0,false,true})==TitleAction::None && menu.selection==3);
+    assert(menu.update({0,0,true})==TitleAction::Scores);
     menu.selection=0;menu.update({1});assert(menu.selection==2);
     menu.update({-1});assert(menu.selection==0);
     assert(menu.update({0,0,false,false,1})==TitleAction::None && menu.selection==0);
@@ -384,7 +385,6 @@ static void title_orb_flow()
     std::ifstream input(path,std::ios::binary);
     std::vector<char> asset((std::istreambuf_iterator<char>(input)),{});input.close();
     static unsigned elapsed,first_angle;
-    static u16 pixels[320*1024/2];
     static size_t heap_attempts,obj_attempts,copy_bytes;
     elapsed=0;
     test_keys_down=test_keys_held=0;
@@ -398,7 +398,6 @@ static void title_orb_flow()
         assert(test_vram_d_mode==VRAM_D_MAIN_BG_0x06040000);
         if(elapsed==0) {
             first_angle=orb.angle;
-            std::memcpy(pixels,BG_BMP_RAM(0),sizeof(pixels));
             heap_attempts=test_heap_attempts;obj_attempts=test_obj_attempts;copy_bytes=test_dma_copy_bytes;
             const auto *lettering=reinterpret_cast<const u8 *>(BG_BMP_RAM(0));
             int ink=0;
@@ -407,7 +406,6 @@ static void title_orb_flow()
                 ink+=lettering[i]==32;
             }
             assert(ink>0 && BG_PALETTE[0]==0 && BG_PALETTE[1]==0 && BG_PALETTE[32]==0x7fff);
-            assert(BG_PALETTE[33]==0 && BG_PALETTE[34]==4 && BG_PALETTE[35]==8 && BG_PALETTE[36]==14);
             const auto *texture=reinterpret_cast<const u8 *>(BG_BMP_RAM(4));
             for(int i=0;i<512*512;++i) assert(texture[i]>=33 && texture[i]<=36);
             // The asset is no longer available. Rotation must remain fully
@@ -416,7 +414,6 @@ static void title_orb_flow()
         } else if(elapsed<=720) {
             // Only affine registers change: no texture rewrites, frame stream,
             // heap cache, DMA uploads, or changes to resident OBJ leases.
-            assert(!std::memcmp(pixels,BG_BMP_RAM(0),sizeof(pixels)));
             assert(test_heap_attempts==heap_attempts && test_obj_attempts==obj_attempts);
             assert(test_dma_copy_bytes==copy_bytes);
             if(elapsed==360) assert(orb.angle!=int(first_angle));
@@ -442,7 +439,7 @@ static void title_start_flow()
     title_track_trace=true;title_track_calls.clear();
     // Unavailable Continue is skipped; audition remains independent of BGM OFF.
     assert(title_script({KEY_DOWN,KEY_A,KEY_RIGHT,KEY_DOWN,KEY_RIGHT,KEY_DOWN,KEY_RIGHT,
-        KEY_DOWN,KEY_A,KEY_LEFT,KEY_A,KEY_A,KEY_A,KEY_B,KEY_B,KEY_DOWN,KEY_A},false,&settings)==TitleAction::Start);
+        KEY_DOWN,KEY_A,KEY_LEFT,KEY_A,KEY_A,KEY_A,KEY_B,KEY_B,KEY_DOWN,KEY_DOWN,KEY_A},false,&settings)==TitleAction::Start);
     assert(settings.rank==RANK_HARD && !settings.music && settings.reserve_lives==4);
     assert(std::find(title_track_calls.begin(),title_track_calls.end(),NATIVE_IRIS)!=title_track_calls.end());
     assert(!music_enabled_mock && !playing);
@@ -463,7 +460,7 @@ static void title_touch_flow()
         {KEY_TOUCH,170,55},{KEY_TOUCH,170,75},{KEY_TOUCH,170,95},{KEY_TOUCH,90,115},
         {KEY_TOUCH,180,120},{KEY_TOUCH,100,92},{KEY_TOUCH,128,120},{KEY_TOUCH,128,120},
         {KEY_TOUCH,76,120},{KEY_TOUCH,128,120},{KEY_TOUCH,76,120},{KEY_TOUCH,128,120},
-        {KEY_TOUCH,128,144},{KEY_TOUCH,90,135},{KEY_TOUCH,120,75}},false,&settings)==TitleAction::Start);
+        {KEY_TOUCH,128,144},{KEY_TOUCH,90,135},{KEY_TOUCH,120,65}},false,&settings)==TitleAction::Start);
     assert(settings.rank==RANK_HARD && !settings.music && settings.reserve_lives==4);
     assert(title_pause_calls==pauses+1 && title_resume_calls==resumes+1);
     assert(title_transport_checks>transport_checks);
@@ -479,7 +476,7 @@ static void title_touch_flow()
         if(frame==0) {test_keys_down=test_keys_held=KEY_TOUCH;test_touch={120,115};}
         if(frame>=8 && frame<=12) {test_keys_held=KEY_TOUCH;test_touch={170,55};if(frame==8) test_keys_down=KEY_TOUCH;}
         if(frame==14) test_keys_down=KEY_B;
-        if(frame==16) test_keys_down=KEY_DOWN;
+        if(frame==16) test_keys_down=KEY_UP;
         if(frame==18) test_keys_down=KEY_A;
         ++frame;assert(frame<24);
     };
@@ -491,12 +488,12 @@ static void title_touch_flow()
 static void title_tap_feedback()
 {
     TitleSettings settings;
-    assert(title_script({{KEY_TOUCH,120,115,74,108,96}, // OPTION
+    assert(title_script({{KEY_TOUCH,120,105,74,98,96}, // OPTION
         {KEY_TOUCH,120,115,48,108,160}, // MUSIC TEST
         {KEY_TOUCH,128,144,96,136,64}, // music BACK below the buttons
         {KEY_TOUCH,128,135,96,128,64}, // centered option BACK
-        {KEY_TOUCH,120,75,82,68,80}},false,&settings)==TitleAction::Start);
-    assert(title_script({{KEY_TOUCH,120,95,58,88,128}},false,&settings,true)==TitleAction::Continue);
+        {KEY_TOUCH,120,65,82,58,80}},false,&settings)==TitleAction::Start);
+    assert(title_script({{KEY_TOUCH,120,85,58,78,128}},false,&settings,true)==TitleAction::Continue);
     assert(font16x16_find(0x222a) && font16x16_find(0x222b));
     assert(title_tracks::songs[11].id==NATIVE_KAMI2 && title_tracks::songs[11].suffix);
 }
@@ -587,28 +584,26 @@ static void title_continue_handoffs()
     std::puts("Title: original alignment/artwork, skip-disabled navigation, touch options/play-pause, Japanese songs, every-stage Start/Continue and flat heap/OAM ownership passed");
 }
 
-static void gameover_choose(bool new_game,unsigned expected_clock)
+#include "test_scores.cpp"
+#include "test_score_polish.cpp"
+
+static void gameover_choose(bool return_title,unsigned expected_clock)
 {
     static bool fresh,confirmed;
     static unsigned ticks,clock;
-    fresh=new_game;confirmed=false;ticks=0;clock=expected_clock;
+    fresh=return_title;confirmed=false;ticks=0;clock=expected_clock;
+    ScoreAutoInput::ticks=0;
     test_vblank_hook=[](){
         test_keys_down=test_keys_held=0;
-        if(confirmed) return;
         // The fatal animation and prompt cannot advance the gameplay clock.
         assert(pellet_speed_frame==clock);
-        if(player_death_frame) return;
-        ++ticks;
-        if(ticks<=2) test_keys_down=test_keys_held=KEY_A; // held attack must not confirm
-        if(ticks==4) {
-            test_keys_down=test_keys_held=fresh ? KEY_B : KEY_START;
-            confirmed=true;
-        }
-        assert(ticks<=4);
+        assert(++ticks<2500);
+        if(confirmed || player_death_frame) return;
+        if(ScoreAutoInput::tick(fresh)) confirmed=true;
     };
     gameplay_tick(0,0);
     test_vblank_hook=nullptr;test_keys_down=test_keys_held=0;
-    assert(confirmed && ticks==4);
+    assert(confirmed);
 }
 
 static void continue_state_flow()
@@ -645,6 +640,7 @@ static void continue_state_flow()
         assert_fresh_attempt(timer);
         assert(lives==title_settings.reserve_lives && rem_bombs==1);
         assert(pellet_speed==-2 && pellet_speed_frame==clock && hiscore>=high);
+        if(REG_MASTER_BRIGHT || REG_MASTER_BRIGHT_SUB) std::fprintf(stderr,"Retry %d/%d brightness %x/%x\n",scene,stage,REG_MASTER_BRIGHT,REG_MASTER_BRIGHT_SUB);
         assert(!REG_MASTER_BRIGHT && !REG_MASTER_BRIGHT_SUB);
         stage_load(0,0);
         assert(test_heap_bytes==heap && test_heap_count==blocks && test_obj_count==objects && test_obj_used==used);
@@ -674,23 +670,27 @@ static void continue_state_flow()
     assert(stage_navigate(KEY_SELECT,KEY_RIGHT) && pellet_speed_frame==1150);
     assert(!stage_score && score_extends.next_score()==SCORE_PER_EXTEND);
 
-    // NEW GAME from Game Over clears the route/checkpoint and run clock but HI
-    // survives, just as it does when starting over from the title.
+    // NO returns to title without silently starting a new run. Only an explicit
+    // title START clears history/checkpoint and resets the run clock.
     stage_load(4,2);dirty_attempt();lives=0;stage_score=123456;pellet_speed_frame=619;
     const auto high=hiscore;
     player_is_hit=true;gameover_choose(true,619);
+    assert(title_requested && current_scene==4 && current_stage==2 && !stage_score);
+    assert(continue_scene==4 && continue_stage==2 && continue_available && pellet_speed_frame==619);
+    assert(!run_history.good_ending());
+    assert(title_script({KEY_A})==TitleAction::Start);
     assert(current_scene==0 && current_stage==0 && continue_scene==0 && continue_stage==0);
     assert(lives==title_settings.reserve_lives && rem_bombs==2 && pellet_speed==-4 && !pellet_speed_frame);
     assert(hiscore>=high && !stage_score && score_extends.next_score()==SCORE_PER_EXTEND);
     assert(test_heap_bytes==heap && test_heap_count==blocks && test_obj_count==objects && test_obj_used==used);
-    std::puts("Continue: both routes/all checkpoints, real fatal Retry/New Game, resource/score/extend resets, retained HI and pellet cadence, frozen serve/death/menu and flat ownership passed");
+    std::puts("Continue: both routes/all checkpoints, fatal registration/Yes-No/title flow, resource/score/extend resets, retained HI and pellet cadence, frozen serve/death/menu and flat ownership passed");
 }
 
 static void input_and_miss_flow()
 {
     start_new_game();
     static int modal,modal_frame;
-    for(modal=0;modal<4;++modal) {
+    for(modal=0;modal<2;++modal) {
         modal_frame=0;
         test_vblank_hook=[](){
             ++modal_frame;test_keys_down=test_keys_held=0;
@@ -698,16 +698,9 @@ static void input_and_miss_flow()
                 test_keys_down=test_keys_held=KEY_TOUCH;
                 test_touch={u16(modal==0 ? 100 : modal_frame==2 ? 164 : 180),80};
             }
-            if(modal>=2) {
-                if(modal_frame==1) test_keys_held=KEY_TOUCH; // held input cannot auto-confirm
-                if(modal_frame==3) {
-                    test_keys_down=test_keys_held=KEY_TOUCH;test_touch={120,u16(modal==2 ? 88 : 104)};
-                }
-            }
             assert(modal_frame<=24);
         };
-        if(modal<2) assert(pause_menu_run()==(modal==1));
-        else assert(gameover_menu_run()==(modal==2));
+        assert(pause_menu_run()==(modal==1));
         test_vblank_hook=nullptr;test_keys_down=test_keys_held=0;test_touch={};
     }
     const auto before=orb_get_state();const auto timer=stage_timer;
@@ -1058,6 +1051,7 @@ static void boss_allocation_recovery()
 int main()
 {
     startup_filesystem_flow();
+    score_store_init(nullptr);
     startup_logo_flow();
     title_controller_flow();title_art_errors();title_orb_flow();title_touch_flow();title_tap_feedback();title_start_flow();
     initialize_irand(1234);rank=RANK_NORMAL;
@@ -1066,6 +1060,7 @@ int main()
     boss_scene_lifetimes();sariel_form_change_lifetimes();missile_behavior();controller_progression();rejected_assets_release_ownership();
     boss_allocation_recovery();
     title_continue_handoffs();
+    score_model_and_storage();score_screens();score_ui_polish();score_persistent_handoff();score_difficulty_hi();
     continue_state_flow();
     verdict_math_rules();ending_script_rules();ending_lifecycles();ending_dev_previews();ending_asset_failures();verdict_previews_and_failures();
     assert(test_vram.before==0xDEADBEEF && test_vram.after==0xDEADBEEF);

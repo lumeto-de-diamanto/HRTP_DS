@@ -64,21 +64,6 @@ int pause_select(bool confirmation)
 }
 }
 
-static void menu_text(int gx, int gy, const char *s, int bank)
-{
-    // Same native ANK glyphs/positions, but independent modal ink slots keep
-    // game-over lettering bright while the shared BG0 HUD counters darken.
-    text_layer_modal_clear_rect(gx*8,gy*16,text_layer_width(s)*8,16);
-    text_layer_modal_text(gx*8,gy*16,s,bank==TEXT_PAL_WHITE ? TEXT_MODAL_WHITE : TEXT_MODAL_RED);
-}
-
-static void menu_choice(int gy, const char *s, bool selected)
-{
-    // Cursor column 8, label from column 10, centered-ish layout.
-    menu_text(8, gy, selected ? ">" : " ", TEXT_PAL_RED);
-    menu_text(10, gy, s, selected ? TEXT_PAL_WHITE : TEXT_PAL_RED);
-}
-
 bool pause_menu_run(void)
 {
     palette_dim(40);
@@ -97,36 +82,6 @@ bool pause_menu_run(void)
         quit=pause_select(true)==1;
     }
     text_layer_clear();palette_restore();return quit;
-}
-
-bool gameover_menu_run()
-{
-    palette_dim(40);
-    text_layer_modal_begin();
-    menu_text(11,3,"GAME OVER",TEXT_PAL_WHITE);
-    menu_text(3,10,"A/START: CHOOSE  B: NEW GAME",TEXT_PAL_RED);
-    int selected=0;
-    bool released=false;
-    while(true) {
-        menu_choice(5,"RETRY STAGE",selected==0);
-        menu_choice(6,"NEW GAME",selected==1);
-        swiWaitForVBlank();scanKeys();
-        const uint16_t held=keysHeld(),down=keysDown();
-        if(!(held&(KEY_A|KEY_B|KEY_START|KEY_TOUCH))) released=true;
-        if(!released) continue; // a held attack must not auto-select a new run
-        if(down&KEY_TOUCH) {
-            touchPosition touch;touchRead(&touch);
-            if(touch.px>=64 && touch.px<224 && touch.py>=80 && touch.py<112) {
-                const bool retry=touch.py<96;
-                text_layer_clear();palette_restore();return retry;
-            }
-        }
-        if(down&(KEY_UP|KEY_DOWN)) selected=1-selected;
-        if(down&(KEY_A|KEY_B|KEY_START)) {
-            const bool retry=!(down&KEY_B) && selected==0;
-            text_layer_clear();palette_restore();return retry;
-        }
-    }
 }
 
 void stagebonus_run(const StageBonus &bonus, int stage_num)

@@ -7,7 +7,7 @@ struct TitleSettings {
     bool music=true;
 };
 enum class TitlePage {Main,Options,Music};
-enum class TitleAction {None,Start,Continue,PlayTrack,PauseTrack,ResumeTrack,MusicChanged,MusicEnter,MusicExit,Error};
+enum class TitleAction {None,Start,Continue,PlayTrack,PauseTrack,ResumeTrack,MusicChanged,MusicEnter,MusicExit,Scores,Error};
 struct TitleInput {int vertical=0,horizontal=0;bool confirm=false,cancel=false;int tapped=-1;};
 
 struct TitleRect {
@@ -15,7 +15,7 @@ struct TitleRect {
     bool contains(int px,int py) const {return px>=x && px<x+w && py>=y && py<y+h;}
 };
 struct TitleLayout {
-    static constexpr int count(TitlePage page) {return page==TitlePage::Main ? 3 : page==TitlePage::Options ? 5 : 2;}
+    static constexpr int count(TitlePage page) {return page==TitlePage::Main ? 4 : page==TitlePage::Options ? 5 : 2;}
     // Original window-relative coordinates, without scaling the user's font.
     static constexpr int row_y(TitlePage page,int row) {
         return page==TitlePage::Music ? (row==0 ? 68 : 136) : 98-count(page)*10+row*20;
@@ -78,6 +78,7 @@ public:
             if(selection==0) return TitleAction::Start;
             if(selection==1) return can_continue ? TitleAction::Continue : TitleAction::None;
             if(selection==2) {page=TitlePage::Options;selection=0;return TitleAction::None;}
+            if(selection==3) return TitleAction::Scores;
             return TitleAction::None;
         }
         if(page==TitlePage::Options) {
