@@ -30,4 +30,4 @@ public:
 
 // Exactly one native enemy glyph per active orb hitbox, independent of cel,
 // renderer lock, boss hit invincibility, camera visibility, or attack phase.
-void yuugenmagan_radar_render(const YuugenMaganPhase1State &state);
+void yuugenmagan_radar_render(const YuugenMaganPhase1State &state,const MissilePool *missiles=nullptr);

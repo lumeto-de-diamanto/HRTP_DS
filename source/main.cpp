@@ -249,6 +249,8 @@ static void render_hud()
 {
     const bool boss = stage_has_boss(current_scene, current_stage);
     HudRadarBoss radar_boss;
+    HudRadarProjectiles projectiles;
+    HudRadarLine ray{};
     upper_hud_render(lives, rem_bombs, stage_timer, boss ? UpperHudMode::Boss : UpperHudMode::Regular);
     if (stage_has_singyoku(current_scene,current_stage)) {
         const auto &s = singyoku_state();
@@ -258,14 +260,18 @@ static void render_hud()
         const auto &s=konngara.state();
         upper_hud_boss(s.health.hp,s.hp_displayed,10,16);
         radar_boss=hud_radar_boss(konngara_hitbox(),!s.complete);
+        projectiles.lasers=s.lasers;projectiles.laser_count=SHOOTOUT_LASER_COUNT;
+        if(s.ray_active) {ray={410,70,s.ray_left,s.ray_top};projectiles.lines=&ray;projectiles.line_count=1;}
     } else if(stage_has_mima(current_scene,current_stage)) {
         const auto &s=mima.state();
         upper_hud_boss(s.health.hp,s.hp_displayed,2,6);
         radar_boss=hud_radar_boss(s.entity,!s.checkpoint);
+        projectiles.missiles=&mima.missiles();projectiles.lasers=s.lasers;projectiles.laser_count=SHOOTOUT_LASER_COUNT;
     } else if(stage_has_kikuri(current_scene,current_stage)) {
         const auto &s=kikuri.state();
         upper_hud_boss(s.hp_displayed,s.hp_displayed,6,10); // preserve hidden phase6 timeout
         radar_boss=hud_radar_boss(s.entity,!s.checkpoint);
+        projectiles.lasers=s.lasers;projectiles.laser_count=SHOOTOUT_LASER_COUNT;
     } else if(stage_has_yuugenmagan(current_scene,current_stage)) {
         const auto &s=yuugenmagan.state();
         upper_hud_boss(s.health.hp,s.hp_displayed,8,12);
@@ -273,14 +279,17 @@ static void render_hud()
         const auto &s=elis.state();const auto &active=s.bat_form ? s.bat : s.entity;
         upper_hud_boss(s.health.hp,s.hp_displayed,6,10);
         radar_boss=hud_radar_boss(active,!s.checkpoint && active.orb_active);
+        projectiles.missiles=&elis.missiles();projectiles.lasers=s.lasers;projectiles.laser_count=SHOOTOUT_LASER_COUNT;
     } else if(stage_has_sariel(current_scene,current_stage)) {
         const auto &s=sariel.state();upper_hud_boss(s.health.hp,s.hp_displayed,s.phase>=100 ? 10 : 2,s.phase>=100 ? 3 : 8);
         radar_boss=hud_radar_boss(s.entity,!s.checkpoint);
+        if(s.arena!=3) {projectiles.lasers=s.lasers;projectiles.laser_count=SHOOTOUT_LASER_COUNT;}
+        if(s.ray_visible) {ray={320,s.ray_center_y,s.ray_x,s.ray_y};projectiles.lines=&ray;projectiles.line_count=1;}
     } else upper_hud_boss_hide();
     hud_render(lives, global_stage_num());
     if(stage_has_yuugenmagan(current_scene,current_stage) && !yuugenmagan.state().checkpoint)
-        yuugenmagan_radar_render(yuugenmagan.state());
-    else hud_radar_render(radar_boss);
+        yuugenmagan_radar_render(yuugenmagan.state(),&yuugenmagan.missiles());
+    else hud_radar_render(radar_boss,projectiles);
 }
 
 static void render_frame()
@@ -732,7 +741,7 @@ static void player_death_animate(bool fatal)
     bool decayed=false;
     if(fatal) Items.init();
     if(stage_has_yuugenmagan(current_scene,current_stage))
-        yuugenmagan_radar_render(yuugenmagan.state()); // publish this update's hitbox changes before freezing the miss
+        yuugenmagan_radar_render(yuugenmagan.state(),&yuugenmagan.missiles()); // publish this update's hitbox changes before freezing the miss
     while(animation.next(presentation)) {
         if(presentation.returning && !decayed) {
             shots_initialize();Pellets.decay();decayed=true;

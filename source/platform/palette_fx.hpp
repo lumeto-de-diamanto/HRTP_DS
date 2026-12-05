@@ -12,6 +12,6 @@ void palette_restore();
 // item sprites. This is how the original works: PTN colors are raw
 // indices into the hardware palette (ptn.hpp: "retaining the current
 // hardware palette"), so cards/items recolor with every round. The point
-// orb is pinned to round 1's palette per the project head's request.
+// orb is pinned to round 1's palette; Bomb Up's playfield accent stays red.
 // Call after load_background().
 void palette_apply_round();

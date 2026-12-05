@@ -28,7 +28,7 @@ bool item_render_init()
                ITEM_FRAME_BYTES);
     }
     // Palette banks are filled by palette_apply_round(): bombs follow the
-    // current round, the point orb stays on round 1's palette.
+    // current round with a fixed red accent; points stay on round1's palette.
     allocation.commit();
     return true;
 }

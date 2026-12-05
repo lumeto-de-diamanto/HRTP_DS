@@ -118,6 +118,7 @@ struct CPellets {
 
     // Access for the renderer and hit tests.
     Pellet &at(int i) { return p[i]; }
+    const Pellet &at(int i) const { return p[i]; }
 };
 
 extern CPellets Pellets;

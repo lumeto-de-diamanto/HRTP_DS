@@ -79,5 +79,8 @@ void palette_apply_round()
     // current round; the point orb stays on round 1's look.
     build_rotated(BG_PALETTE + 240, BG_PALETTE);
     build_rotated(SPRITE_PALETTE + ITEM_PAL_BOMB * 16, BG_PALETTE);
+    // Bomb Up's playfield accent is always red, never the current stage's raw10
+    // (green in some rounds). Converted PTN indices rotate raw10 into slot11.
+    SPRITE_PALETTE[ITEM_PAL_BOMB * 16 + 11] = RGB15(31,0,0);
     build_rotated(SPRITE_PALETTE + ITEM_PAL_POINT * 16, st0_palette);
 }

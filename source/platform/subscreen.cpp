@@ -55,7 +55,10 @@ void subscreen_init()
     BG_PALETTE_SUB[4] = RGB15(1,1,1);
     BG_PALETTE_SUB[5] = RGB15(3,2,2);
     BG_PALETTE_SUB[SUB_COL_RADAR_BG] = 0;
-    BG_PALETTE_SUB[SUB_COL_RADAR_CARD] = RadarIcons_colors[RadarIcon_Card];
+    BG_PALETTE_SUB[SUB_COL_RADAR_CARD] = RGB15(20,20,20);
+    BG_PALETTE_SUB[SUB_COL_RADAR_PELLET] = RadarIcons_colors[RadarIcon_Boss];
+    BG_PALETTE_SUB[SUB_COL_RADAR_MISSILE] = RadarIcons_colors[RadarIcon_Boss];
+    BG_PALETTE_SUB[SUB_COL_RADAR_LASER] = RadarIcons_colors[RadarIcon_Boss];
     BG_PALETTE_SUB[SUB_COL_RADAR_OBSTACLE] = RadarIcons_colors[RadarIcon_Obstacle];
     BG_PALETTE_SUB[SUB_COL_RADAR_PORTAL] = RadarIcons_colors[RadarIcon_Portal];
     BG_PALETTE_SUB[SUB_COL_RADAR_ITEM] = RadarIcons_colors[RadarIcon_Item];

@@ -13,6 +13,11 @@
 #include "rank.h"
 #include "main/player/player.hpp"
 #include "main/player/orb.hpp"
+#include "main/bullet/pellet.hpp"
+#include "main/bullet/missile.hpp"
+#include "main/bullet/shootout_laser.hpp"
+#include <algorithm>
+#include <cstdlib>
 #include <cstring>
 
 #include "fonts/font8x16.h"
@@ -80,35 +85,101 @@ void hud_render(int /*lives*/, int stage)
 }
 
 namespace {
-struct RadarMark { int16_t x,y;u8 w,h,shape,color; };
-static_assert(sizeof(RadarMark)==8,"radar snapshots must stay compact");
-constexpr int item_first=STAGE_MAX_CELLS*2,boss_slot=item_first+ITEM_BOMB_COUNT+ITEM_POINT_COUNT;
-constexpr int player_slot=boss_slot+HUD_RADAR_MAX_BOSSES,orb_slot=player_slot+1,mark_count=orb_slot+1;
-RadarMark previous_marks[mark_count],marks[mark_count];
-u32 radar_dirty[(HUD_RADAR_H+7)/8];
+// Two bounded BSS buffers, no per-frame allocation or framebuffer-sized stack.
+// Compose once, then compare tiles: dense patterns never rescan all objects for
+// each dirty tile. Only changed tiles reach the halfword-safe VRAM writer.
+u8 radar_pixels[HUD_RADAR_H][HUD_RADAR_W],previous_pixels[HUD_RADAR_H][HUD_RADAR_W];
 
 int radar_x(int x) { return (view_clamp(x,PLAYFIELD_LEFT,PLAYFIELD_RIGHT-1)-PLAYFIELD_LEFT)*(HUD_RADAR_W-1)/(PLAYFIELD_W-1); }
 int radar_y(int y) { return (view_clamp(y,PLAYFIELD_TOP,PLAYFIELD_BOTTOM-1)-PLAYFIELD_TOP)*(HUD_RADAR_H-1)/(PLAYFIELD_H-1); }
 
-RadarMark marker(int x,int y,RadarIcon shape,u8 color)
+void radar_pixel(int x,int y,u8 color)
+{
+    if(unsigned(x)<HUD_RADAR_W && unsigned(y)<HUD_RADAR_H) radar_pixels[y][x]=color;
+}
+
+void icon_at(int left,int top,RadarIcon shape,u8 color)
 {
     const int w=RadarIcons_width[shape],h=RadarIcons_height[shape];
-    return {int16_t(radar_x(x)-w/2),int16_t(radar_y(y)-h/2),u8(w),u8(h),u8(shape),color};
+    for(int row=0;row<h;++row) for(int col=0;col<w;++col)
+        if(RadarIcons_pixels[RadarIcons_offsets[shape]+row*w+col]) radar_pixel(left+col,top+row,color);
 }
 
-void dirty_mark(const RadarMark &m)
+void marker(int x,int y,RadarIcon shape,u8 color)
 {
-    if(!m.shape) return;
-    const int left=view_clamp(m.x,0,HUD_RADAR_W),right=view_clamp(m.x+m.w,0,HUD_RADAR_W);
-    const int top=view_clamp(m.y,0,HUD_RADAR_H),bottom=view_clamp(m.y+m.h,0,HUD_RADAR_H);
-    if(right<=left || bottom<=top) return;
-    for(int y=top/8;y<=(bottom-1)/8;++y) for(int x=left/8;x<=(right-1)/8;++x)
-        radar_dirty[y]|=u32(1)<<x;
+    icon_at(radar_x(x)-RadarIcons_width[shape]/2,radar_y(y)-RadarIcons_height[shape]/2,shape,color);
 }
 
-bool mark_ink(const RadarMark &m,int x,int y)
+void projectile(int left,int top,int w,int h,u8 color,bool missile=false)
 {
-    return RadarIcons_pixels[RadarIcons_offsets[m.shape]+y*m.w+x]!=0;
+    // Unlike key-object icons, projectiles outside the world are not pinned to
+    // its border. A nearby offscreen camera position never hides world ink.
+    if(left+w<=PLAYFIELD_LEFT || left>=PLAYFIELD_RIGHT || top+h<=PLAYFIELD_TOP || top>=PLAYFIELD_BOTTOM) return;
+    const int x=radar_x(left+w/2),y=radar_y(top+h/2);
+    radar_pixel(x,y,color);radar_pixel(x+1,y,color);
+    if(missile) {radar_pixel(x-1,y,color);radar_pixel(x,y-1,color);radar_pixel(x,y+1,color);}
+    else {radar_pixel(x,y+1,color);radar_pixel(x+1,y+1,color);}
+}
+
+int outcode(int x,int y)
+{
+    return (x<PLAYFIELD_LEFT ? 1 : x>=PLAYFIELD_RIGHT ? 2 : 0)|
+        (y<PLAYFIELD_TOP ? 4 : y>=PLAYFIELD_BOTTOM ? 8 : 0);
+}
+
+void radar_line(const HudRadarLine &line)
+{
+    int x1=line.x1,y1=line.y1,x2=line.x2,y2=line.y2;
+    // Clip the segment, not each endpoint independently (which invents ink
+    // along the border for lines wholly outside the radar).
+    for(;;) {
+        const int a=outcode(x1,y1),b=outcode(x2,y2),c=a ? a : b;
+        if(a&b) return;
+        if(!c) break;
+        int x,y;
+        if(c&12) {y=c&4 ? PLAYFIELD_TOP : PLAYFIELD_BOTTOM-1;x=x1+int((int64_t(x2)-x1)*(int64_t(y)-y1)/(int64_t(y2)-y1));}
+        else {x=c&1 ? PLAYFIELD_LEFT : PLAYFIELD_RIGHT-1;y=y1+int((int64_t(y2)-y1)*(int64_t(x)-x1)/(int64_t(x2)-x1));}
+        if(a) {x1=x;y1=y;} else {x2=x;y2=y;}
+    }
+    x1=radar_x(x1);y1=radar_y(y1);x2=radar_x(x2);y2=radar_y(y2);
+    const int dx=std::abs(x2-x1),dy=-std::abs(y2-y1),sx=x1<x2 ? 1 : -1,sy=y1<y2 ? 1 : -1;
+    int error=dx+dy;
+    for(;;) {
+        radar_pixel(x1,y1,SUB_COL_RADAR_LASER);
+        if(x1==x2 && y1==y2) break;
+        const int twice=2*error;
+        if(twice>=dy) {error+=dy;x1+=sx;}
+        if(twice<=dx) {error+=dx;y1+=sy;}
+    }
+}
+
+void laser_pixels(int left,int y,uint16_t dots,void *)
+{
+    if(y<PLAYFIELD_TOP || y>=PLAYFIELD_BOTTOM) return;
+    for(int bit=0;bit<16;++bit) if(dots&(0x8000u>>bit)) {
+        const int x=(left&~7)+bit;
+        if(x>=PLAYFIELD_LEFT && x<PLAYFIELD_RIGHT) radar_pixel(radar_x(x),radar_y(y),SUB_COL_RADAR_LASER);
+    }
+}
+
+void radar_projectiles(const HudRadarProjectiles &p)
+{
+    const CPellets &pellets=Pellets;
+    for(int i=0;i<PELLET_COUNT;++i) {
+        const auto &pel=pellets.at(i);
+        if(pel.cloud_frame) {
+            if((pel.cloud_frame>=2 && pel.cloud_frame<=4) || pel.cloud_frame>=6)
+                projectile(pel.cur_left.to_pixel()&~7,pel.cur_top.to_pixel(),16,16,SUB_COL_RADAR_PELLET);
+        } else if(!pel.cloud_released && pel.moving && !pel.decay_frame)
+            projectile(pel.cur_left.to_pixel(),pel.cur_top.to_pixel(),PELLET_W,PELLET_H,SUB_COL_RADAR_PELLET);
+    }
+    if(p.missiles) for(int i=0;i<MISSILE_COUNT;++i) {
+        const auto &m=p.missiles->at(i);
+        if(m.visible) projectile(m.draw_x,m.draw_y,MISSILE_W,MISSILE_H,SUB_COL_RADAR_MISSILE,true);
+    }
+    if(p.lasers) for(unsigned i=0;i<p.laser_count && i<SHOOTOUT_LASER_COUNT;++i)
+        shootout_laser_visit(p.lasers[i],laser_pixels,nullptr);
+    if(p.lines) for(unsigned i=0;i<p.line_count && i<HUD_RADAR_MAX_LINES;++i) radar_line(p.lines[i]);
 }
 }
 
@@ -118,67 +189,60 @@ HudRadarBoss hud_radar_boss(const BossEntity &entity,bool visible)
             entity.top+(entity.hit_top+entity.hit_bottom)/2,visible};
 }
 
-void hud_radar_render(const HudRadarBoss &boss)
+void hud_radar_render(const HudRadarBoss &boss,const HudRadarProjectiles &projectiles)
 {
-    hud_radar_render(&boss,1);
+    hud_radar_render(&boss,1,projectiles);
 }
 
-void hud_radar_render(const HudRadarBoss *bosses,unsigned count)
+void hud_radar_render(const HudRadarBoss *bosses,unsigned count,const HudRadarProjectiles &projectiles)
 {
-    std::memset(marks,0,sizeof(marks));
+    std::memset(radar_pixels,SUB_COL_RADAR_BG,sizeof(radar_pixels));
     for(int i=0;i<stage_card_total && i<STAGE_MAX_CELLS;++i) {
         const auto &c=stage_cards[i];
-        if(c.flag!=CARD_REMOVED) marks[i]=marker(c.left+16,c.top+16,RadarIcon_Card,SUB_COL_RADAR_CARD);
+        if(c.flag!=CARD_REMOVED && !(c.flag==CARD_FLIPPING && c.hp==0)) {
+            // All panels stay grey; only the final hit hides their marker.
+            // Gameplay still owns the30-frame flip and deferred HP decrement.
+            marker(c.left+16,c.top+16,RadarIcon_Card,SUB_COL_RADAR_CARD);
+        }
     }
     for(int i=0;i<stage_obstacle_total && i<STAGE_MAX_CELLS;++i) {
         const auto &o=stage_obstacles[i];
-        auto &m=marks[STAGE_MAX_CELLS+i];
-        m=marker(o.left+16,o.top+16,RadarIcon_Obstacle,SUB_COL_RADAR_OBSTACLE);
-        if(o.type==OT_PORTAL) m=marker(o.left+16,o.top+16,RadarIcon_Portal,SUB_COL_RADAR_PORTAL);
+        if(o.type==OT_PORTAL) marker(o.left+16,o.top+16,RadarIcon_Portal,SUB_COL_RADAR_PORTAL);
         else if(o.type>=OT_TURRET_FIRST && o.type<=OT_TURRET_LAST)
-            m=marker(o.left+16,o.top+16,RadarIcon_Turret,SUB_COL_RADAR_TURRET);
+            marker(o.left+16,o.top+16,RadarIcon_Turret,SUB_COL_RADAR_TURRET);
         else if(o.type>=OT_BAR_TOP && o.type<=OT_BAR_RIGHT) {
             const bool horizontal=o.type==OT_BAR_TOP || o.type==OT_BAR_BOTTOM;
-            m=marker(o.left+16,o.top+16,horizontal ? RadarIcon_BarH : RadarIcon_BarV,
-                horizontal ? SUB_COL_RADAR_BAR_H : SUB_COL_RADAR_BAR_V);
             // Keep barriers on their side of the mapped8x8 stage cell.
-            m.x=radar_x(o.left+16)-4+(o.type==OT_BAR_RIGHT ? 6 : 0);
-            m.y=radar_y(o.top+16)-4+(o.type==OT_BAR_BOTTOM ? 6 : 0);
-        } else if(o.type==OT_NONE) m={};
+            const int x=radar_x(o.left+16)-4+(o.type==OT_BAR_RIGHT ? 6 : 0);
+            const int y=radar_y(o.top+16)-4+(o.type==OT_BAR_BOTTOM ? 6 : 0);
+            const RadarIcon shape=horizontal ? RadarIcon_BarH : RadarIcon_BarV;
+            icon_at(x,y,shape,horizontal ? SUB_COL_RADAR_BAR_H : SUB_COL_RADAR_BAR_V);
+        } else if(o.type!=OT_NONE) marker(o.left+16,o.top+16,RadarIcon_Obstacle,SUB_COL_RADAR_OBSTACLE);
     }
     for(int i=0;i<ITEM_BOMB_COUNT;++i) if(CItems::is_visible(Items.bomb[i]))
-        marks[item_first+i]=marker(Items.bomb[i].left+16,Items.bomb[i].top+16,RadarIcon_Item,SUB_COL_RADAR_ITEM);
+        marker(Items.bomb[i].left+16,Items.bomb[i].top+16,RadarIcon_Item,SUB_COL_RADAR_ITEM);
     for(int i=0;i<ITEM_POINT_COUNT;++i) if(CItems::is_visible(Items.point[i]))
-        marks[item_first+ITEM_BOMB_COUNT+i]=marker(Items.point[i].left+16,Items.point[i].top+16,RadarIcon_Item,SUB_COL_RADAR_ITEM);
+        marker(Items.point[i].left+16,Items.point[i].top+16,RadarIcon_Item,SUB_COL_RADAR_ITEM);
+    radar_projectiles(projectiles);
     if(bosses) for(unsigned i=0;i<count && i<HUD_RADAR_MAX_BOSSES;++i)
-        if(bosses[i].visible) marks[boss_slot+i]=marker(bosses[i].x,bosses[i].y,RadarIcon_Boss,SUB_COL_RADAR_BOSS);
+        if(bosses[i].visible) marker(bosses[i].x,bosses[i].y,RadarIcon_Boss,SUB_COL_RADAR_BOSS);
     const auto &player=player_get_state();const auto &orb=orb_get_state();
-    marks[player_slot]=marker(player.x_position+PLAYER_W/2,player.y_position+PLAYER_H/2,RadarIcon_Player,SUB_COL_RADAR_PLAYER);
-    marks[orb_slot]=marker(orb.x_position+ORB_W/2,orb.y_position+ORB_H/2,RadarIcon_Orb,SUB_COL_RADAR_ORB);
-    bool changed=!radar_valid;
-    std::memset(radar_dirty,0,sizeof(radar_dirty));
-    if(!radar_valid) for(auto &row:radar_dirty) row=(u32(1)<<(HUD_RADAR_W/8))-1;
-    else for(int i=0;i<mark_count;++i) if(std::memcmp(&marks[i],&previous_marks[i],sizeof(RadarMark))) {
-        dirty_mark(previous_marks[i]);dirty_mark(marks[i]);changed=true;
-    }
-    if(!changed) return;
-    u16 active[mark_count];int active_count=0;
-    for(int i=0;i<mark_count;++i) if(marks[i].shape) active[active_count++]=i;
-    for(int row=0;row<int(sizeof(radar_dirty)/sizeof(*radar_dirty));++row) for(int col=0;col<HUD_RADAR_W/8;++col) {
-        if(!(radar_dirty[row]&(u32(1)<<col))) continue;
-        const int left=col*8,top=row*8,height=top+8>HUD_RADAR_H ? HUD_RADAR_H-top : 8;
-        u8 tile[64];std::memset(tile,SUB_COL_RADAR_BG,sizeof(tile));
-        for(int i=0;i<active_count;++i) {
-            const auto &m=marks[active[i]];
-            if(m.x<left+8 && m.x+m.w>left && m.y<top+height && m.y+m.h>top)
-            for(int y=0;y<height;++y) for(int x=0;x<8;++x) {
-                const int mx=left+x-m.x,my=top+y-m.y;
-                if(mx>=0 && mx<m.w && my>=0 && my<m.h && mark_ink(m,mx,my)) tile[y*8+x]=m.color;
-            }
+    marker(player.x_position+PLAYER_W/2,player.y_position+PLAYER_H/2,RadarIcon_Player,SUB_COL_RADAR_PLAYER);
+    if(!orb_get_in_portal()) marker(orb.x_position+ORB_W/2,orb.y_position+ORB_H/2,RadarIcon_Orb,SUB_COL_RADAR_ORB);
+    for(int top=0;top<HUD_RADAR_H;top+=8) for(int left=0;left<HUD_RADAR_W;left+=8) {
+        const int height=std::min(8,HUD_RADAR_H-top);
+        bool changed=!radar_valid;
+        for(int y=0;y<height && !changed;++y)
+            changed=std::memcmp(&radar_pixels[top+y][left],&previous_pixels[top+y][left],8)!=0;
+        if(!changed) continue;
+        u8 tile[64];
+        for(int y=0;y<height;++y) {
+            std::memcpy(tile+y*8,&radar_pixels[top+y][left],8);
+            std::memcpy(&previous_pixels[top+y][left],tile+y*8,8);
         }
         subscreen_put_indexed(HUD_RADAR_LEFT+left,HUD_RADAR_TOP+top,8,height,tile,0);
     }
-    std::memcpy(previous_marks,marks,sizeof(marks));radar_valid=true;
+    radar_valid=true;
 }
 
 // ReC98's banners (harryup_animate, stage_num_animate): blocking two-phase

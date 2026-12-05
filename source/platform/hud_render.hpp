@@ -10,12 +10,24 @@ constexpr int HUD_RADAR_LEFT=88, HUD_RADAR_TOP=19, HUD_RADAR_W=160, HUD_RADAR_H=
 struct HudRadarBoss { int x=0,y=0;bool visible=false; }; // hitbox center in world units; fixed-size icon
 struct BossEntity;
 HudRadarBoss hud_radar_boss(const BossEntity &entity,bool visible=true);
-// Read-only world overview: no projectiles, camera outline or cosmetic RNG.
-void hud_radar_render(const HudRadarBoss &boss = {});
+class MissilePool;
+struct ShootoutLaser;
+struct HudRadarLine { int x1,y1,x2,y2; };
+constexpr unsigned HUD_RADAR_MAX_LINES=12; // five opening beams, two north rays, five star edges
+struct HudRadarProjectiles {
+    const MissilePool *missiles=nullptr;
+    const ShootoutLaser *lasers=nullptr;
+    unsigned laser_count=0;
+    const HudRadarLine *lines=nullptr;
+    unsigned line_count=0;
+};
+// Read-only world overview, independent of camera and gameplay/RNG updates.
+// Shared enemy pellets are always included; boss-owned ink is borrowed per call.
+void hud_radar_render(const HudRadarBoss &boss = {},const HudRadarProjectiles &projectiles = {});
 // Distributed bosses share the same icon/cache and player/orb draw priority.
 // Entries retain their identity when hidden; at most five are rendered.
 constexpr unsigned HUD_RADAR_MAX_BOSSES=5;
-void hud_radar_render(const HudRadarBoss *bosses,unsigned count);
+void hud_radar_render(const HudRadarBoss *bosses,unsigned count,const HudRadarProjectiles &projectiles = {});
 
 // Blocking two-phase banner over the playfield canvas (ReC98's TRAM
 // 16x-scaled letters). Used by HURRY UP and the stage-start number.

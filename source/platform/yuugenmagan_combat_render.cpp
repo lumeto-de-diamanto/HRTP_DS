@@ -94,7 +94,7 @@ void source_line(int left,int top,int right,int bottom,unsigned pattern,bool cli
 }
 }
 
-void yuugenmagan_radar_render(const YuugenMaganPhase1State &state)
+void yuugenmagan_radar_render(const YuugenMaganPhase1State &state,const MissilePool *missiles)
 {
     static_assert(YUUGENMAGAN_EYES<=HUD_RADAR_MAX_BOSSES);
     HudRadarBoss eyes[YUUGENMAGAN_EYES];
@@ -104,7 +104,21 @@ void yuugenmagan_radar_render(const YuugenMaganPhase1State &state)
     constexpr int half_icon=RadarIcons_height[RadarIcon_Boss]/2;
     constexpr int minimum_y=PLAYFIELD_TOP+(half_icon*(PLAYFIELD_H-1)+HUD_RADAR_H-2)/(HUD_RADAR_H-1);
     eyes[4].y=std::max(eyes[4].y,minimum_y);
-    hud_radar_render(eyes,YUUGENMAGAN_EYES);
+    HudRadarLine lines[HUD_RADAR_MAX_LINES];unsigned count=0;
+    for(int i=0;i<YUUGENMAGAN_EYES;++i) if(state.visual.lasers&(1u<<i))
+        lines[count++]={YUUGENMAGAN_LEFT[i]+28,YUUGENMAGAN_TOP[i]+28,YUUGENMAGAN_LEFT[i]+28,398};
+    const auto &v=state.beam_visual;
+    const int laser_x=state.eyes[4].left+28,laser_y=state.eyes[4].top+28;
+    for(unsigned i=0;i<state.laser_count && i<2;++i) {
+        const int offset=v.active ? v.frame*4*v.direction*(i ? -1 : 1) : 0;
+        lines[count++]={laser_x,laser_y,std::clamp(state.laser_targets[i]+offset,0,640),400};
+    }
+    if(state.pentagram.visible) for(int i=0;i<5;++i) {
+        const auto a=smooth_point(state,i),b=smooth_point(state,(i+1)%5);
+        lines[count++]={a.x,a.y,b.x,b.y};
+    }
+    HudRadarProjectiles projectiles;projectiles.missiles=missiles;projectiles.lines=lines;projectiles.line_count=count;
+    hud_radar_render(eyes,YUUGENMAGAN_EYES,projectiles);
 }
 
 bool YuugenMaganCombatView::prepare_entrance()

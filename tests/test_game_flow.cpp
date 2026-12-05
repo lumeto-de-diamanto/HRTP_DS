@@ -1123,6 +1123,7 @@ static void boss_allocation_recovery()
 #include "test_konngara_outro.cpp"
 #include "test_boss_fades.cpp"
 #include "test_boss_ofuda.cpp"
+#include "test_radar.cpp"
 #include "test_endings.cpp"
 
 int main()
@@ -1141,6 +1142,7 @@ int main()
     konngara_outro_light_and_errors();
     singyoku_fades();mima_fades();
     boss_ofuda_regions();
+    radar_behavior();radar_boss_adapters();bomb_item_color();
     title_continue_handoffs();
     score_model_and_storage();score_screens();score_ui_polish();score_persistent_handoff();score_difficulty_hi();
     continue_state_flow();
