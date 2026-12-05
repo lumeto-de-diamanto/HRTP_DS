@@ -1,4 +1,5 @@
 #pragma once
+#include <cstdint>
 
 static const int SHOT_COUNT = 8;
 static const int SHOT_W = 16;
@@ -18,7 +19,8 @@ void shots_update();
 // Stops the first moving shot overlapping the pellet and starts its impact
 // animation (ReC98's CShots::hittest_pellet). Returns true on contact.
 bool shots_hit_pellet(int pellet_left, int pellet_top);
-// Contact/decay only, never HP damage. Width/height are visual hitbox sizes;
-// the original tests the shot top-left against (width-SHOT_W,height-SHOT_H).
-bool shots_hit_boss(int boss_left, int boss_top, int boss_width, int boss_height);
+// Contact/decay only, never HP damage. The full ofuda footprint must fit inside
+// the boss target, just as the orb's own footprint must fit its target region.
+// Wide endpoints avoid overflow with intentionally unbounded legacy regions.
+bool shots_hit_boss(int64_t boss_left, int64_t boss_top, int64_t boss_width, int64_t boss_height);
 const ShotsState &shots_get_state();

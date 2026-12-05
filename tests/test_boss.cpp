@@ -2,6 +2,7 @@
 #include <cstdint>
 #include <cassert>
 #include <cstdio>
+#include <cstring>
 #include <vector>
 #include "main/boss/boss.hpp"
 #include "main/boss/singyoku.hpp"
@@ -29,6 +30,43 @@ void mdrv2_se_play(int id) { effects.push_back(id); }
 
 static void outside_orb() { orb_set_position(10000, 10000); }
 
+static void shared_contact_regions()
+{
+    const int initial_score=stage_score;
+    const auto initial_velocity=orb_get_velocity_x();
+    const BossEntity regions[]={{100,100,96,96,8,8,88,88,true},
+        {300,200,48,32,-8,-8,56,40,true}};
+    const auto random=irand_state();
+    for(const auto &region:regions) for(bool active:{false,true})
+        for(int x=region.left+region.hit_left-1;x<=region.left+region.hit_right-SHOT_W+1;++x)
+            for(int y=region.top+region.hit_top-1;y<=region.top+region.hit_bottom-SHOT_H+1;++y) {
+                auto entity=region;entity.orb_active=active;
+                // Align the physical16px footprints: the orb's collision box
+                // begins8px inside its sprite, while ofuda use their top-left.
+                const bool expected=entity.hits_orb(x-ORB_HITBOX_LEFT,y-ORB_HITBOX_TOP);
+                BossHealth health;health.reset(8);outside_orb();shots_initialize();shots_add(x,y);effects.clear();
+                const int score=stage_score;
+                assert(!boss_hit_update(health,entity,3000));
+                assert((shots_get_state().sprite_number[0]==1)==expected);
+                assert(health.hp==8 && stage_score==score && effects.size()==unsigned(expected));
+                if(expected) assert(effects[0]==SFX_SHOT_HIT);
+            }
+    BossHealth health;health.reset(8);shots_initialize();outside_orb();effects.clear();
+    shots_add(110,110);shots_add(310,210);effects.clear();
+    assert(!boss_hit_update(health,regions,2,3000));
+    assert(shots_get_state().sprite_number[0]==1 && shots_get_state().sprite_number[1]==0 && effects.size()==1);
+    assert(!boss_hit_update(health,regions,2,3000));
+    assert(shots_get_state().sprite_number[1]==1 && effects.size()==2);
+    // One health/grace update for a union, even when regions overlap.
+    const BossEntity overlap[]={regions[0],regions[0]};
+    shots_initialize();orb_set_position(110,110);const int score=stage_score;
+    assert(boss_hit_update(health,overlap,2,3000,true));
+    assert(health.hp==7 && stage_score==score+3000 && !health.invincibility_frame);
+    assert(!boss_hit_update(health,overlap,2,3000) && health.invincibility_frame==1);
+    const auto after=irand_state();assert(!std::memcmp(&random,&after,sizeof(random)));
+    shots_initialize();outside_orb();stage_score=initial_score;orb_set_velocity_x(initial_velocity);
+}
+
 int main()
 {
     initialize_irand(1234); orb_initialize(); shots_initialize(); Pellets.init();
@@ -38,21 +76,21 @@ int main()
     entity.orb_active = false; assert(!entity.hits_orb(100, 100)); entity.orb_active = true;
     BossHealth health{}; health.reset(8);
     orb_set_position(120, 120); orb_set_velocity_x(OVX_8_LEFT);
-    assert(boss_hit_update(health, entity, 3000, 100, 100, 96, 96));
+    assert(boss_hit_update(health, entity, 3000));
     assert(health.hp == 7 && health.invincible && stage_score == 3000);
     assert(orb_get_velocity_x() == OVX_4_RIGHT && effects.back() == SFX_BOSS_DAMAGE);
     for (int i = 1; i <= 41; ++i) {
-        assert(!boss_hit_update(health, entity, 3000, 100, 100, 96, 96));
+        assert(!boss_hit_update(health, entity, 3000));
         assert(health.invincible == (i <= 40));
     }
-    assert(boss_hit_update(health, entity, 3000, 100, 100, 96, 96) && health.hp == 6);
+    assert(boss_hit_update(health, entity, 3000) && health.hp == 6);
     outside_orb();
-    assert(boss_hit_update(health, entity, 3000, 100, 100, 96, 96, true) && health.hp == 5);
+    assert(boss_hit_update(health, entity, 3000, true) && health.hp == 5);
     health.reset(1);
-    assert(boss_hit_update(health, entity, 3000, 100, 100, 96, 96, true) && health.hp==0);
+    assert(boss_hit_update(health, entity, 3000, true) && health.hp==0);
     const int zero_score=stage_score;const auto zero_sounds=effects.size();
     for(int i=1;i<=41;++i) {
-        assert(!boss_hit_update(health, entity, 3000, 100, 100, 96, 96, true));
+        assert(!boss_hit_update(health, entity, 3000, true));
         assert(health.invincible==(i<=40) && health.hp==0 && stage_score==zero_score && effects.size()==zero_sounds);
     }
     // Zero HP only gates damage/score, not ordinary ofuda contact. Test both
@@ -61,17 +99,18 @@ int main()
         health.reset(0);health.invincible=grace;health.invincibility_frame=grace ? 40 : 0;
         shots_initialize();shots_add(99,110);shots_add(110,110);effects.clear();
         orb_set_position(120,120);const auto velocity=orb_get_velocity_x();
-        assert(!boss_hit_update(health,entity,3000,100,100,96,96,true));
+        assert(!boss_hit_update(health,entity,3000,true));
         const auto &shots=shots_get_state();
         assert(shots.alive[0] && shots.sprite_number[0]==0 && shots.sprite_number[1]==1);
         assert(health.hp==0 && !health.invincible && !health.invincibility_frame);
         assert(stage_score==zero_score && orb_get_velocity_x()==velocity && effects==std::vector<int>{SFX_SHOT_HIT});
-        assert(!boss_hit_update(health,entity,3000,100,100,96,96,true));
+        assert(!boss_hit_update(health,entity,3000,true));
         assert(stage_score==zero_score && effects.size()==1 && !shots_hit_boss(100,100,96,96));
         for(int i=0;i<7;++i) shots_update();
         assert(!shots.alive[1]);
     }
     shots_initialize();outside_orb();
+    shared_contact_regions();
     for (int i = 0; i < 200; ++i) {
         assert(boss_bomb_damage_allowed(true, 0, i) == (i % 50 == 0));
         assert(!boss_bomb_damage_allowed(true, 1, i));
@@ -79,7 +118,7 @@ int main()
     }
     health.reset(8); effects.clear(); shots_initialize();
     shots_add(110, 110);
-    assert(!boss_hit_update(health, entity, 3000, 100, 100, 96, 96));
+    assert(!boss_hit_update(health, entity, 3000));
     assert(health.hp == 8 && effects == (std::vector<int>{SFX_SHOT, SFX_SHOT_HIT}));
     assert(shots_get_state().alive[0] && shots_get_state().sprite_number[0] == 1);
     assert(!shots_hit_boss(100, 100, 96, 96) && !shots_hit_pellet(110, 110));

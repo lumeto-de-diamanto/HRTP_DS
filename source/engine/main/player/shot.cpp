@@ -92,7 +92,7 @@ const ShotsState &shots_get_state()
 	return shots;
 }
 
-bool shots_hit_boss(int left, int top, int width, int height)
+bool shots_hit_boss(int64_t left, int64_t top, int64_t width, int64_t height)
 {
     if (width < SHOT_W || height < SHOT_H)
         return false;

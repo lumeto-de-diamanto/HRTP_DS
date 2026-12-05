@@ -140,7 +140,7 @@ void MimaPhase1::hop()
 void MimaPhase1::hit(bool bomb_damage)
 {
     auto &s=state_;
-    if(boss_hit_update(s.health,s.entity,5000,s.entity.left+16,s.entity.top+48,112,64,bomb_damage)) {
+    if(boss_hit_update(s.health,s.entity,5000,bomb_damage)) {
         hit_clock_=0;s.flash=true;s.flash_darkness=0;
     }
     // Restore damage-flash colors only. The hop's cumulative darkness must

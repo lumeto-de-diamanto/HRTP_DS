@@ -47,7 +47,7 @@ void KikuriPhase1::spiral()
 void KikuriPhase1::hit(bool bomb_damage)
 {
     auto &s=state_;
-    const bool damaged=boss_hit_update(s.health,hitbox,7000,0,0,0,0,bomb_damage);
+    const bool damaged=boss_hit_update(s.health,hitbox,7000,bomb_damage,BossOfuda::PassThrough);
     if(damaged) {hit_clock_=0;s.flash=true;}
     // Source flashes then immediately restores at hit frame0, and alternates
     // at2/4 afterward. Keep its free-running palette clock local to Kikuri.

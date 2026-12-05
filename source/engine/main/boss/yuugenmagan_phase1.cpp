@@ -408,7 +408,7 @@ void YuugenMaganPhase1::hit(bool bomb_damage)
             contact=s.eyes[i];break;
         }
     // Source supplies NO shot hitbox: ordinary shots pass through the eyes.
-    if(boss_hit_update(s.health,contact,5000,0,0,0,0,bomb_damage)) {hit_clock_=0;s.flash=true;}
+    if(boss_hit_update(s.health,contact,5000,bomb_damage,BossOfuda::PassThrough)) {hit_clock_=0;s.flash=true;}
     // Keep the source's flash/restore order local to this boss. Hit frame0
     // immediately restores; frame40 retains38's flash until expiry on41.
     if(s.health.invincible && hit_clock_<40) {

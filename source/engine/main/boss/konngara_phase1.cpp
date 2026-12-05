@@ -188,7 +188,7 @@ void KonngaraPhase1::update(bool bomb_damage)
         state_.expression = KonngaraExpression::Neutral;
         state_.pattern = 99;
     }
-    boss_hit_update(state_.health, hitbox, 10000, 288, 120, 112, 56, bomb_damage);
+    boss_hit_update(state_.health, hitbox, 10000, bomb_damage);
     if (state_.hp_displayed > state_.health.hp) state_.hp_displayed = state_.health.hp;
     if (!state_.health.invincible && (state_.patterns_done >= 7 || state_.health.hp < 16) && state_.pattern == 99)
         state_.complete = true;

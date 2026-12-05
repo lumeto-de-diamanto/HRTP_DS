@@ -175,10 +175,9 @@ void ElisPhase1::update(bool bomb_damage)
 void ElisPhase1::hit(bool bomb_damage)
 {
     auto &s=state_;const auto &body=s.bat_form ? s.bat : s.entity;
-    // Source bat shot-top typo is cur_left, not cur_top. Orb bounds are the
-    // separate48x32 entity's expanded[-8,-8..56,40] rectangle.
-    const int x=s.bat_form ? body.left : body.left+32,y=s.bat_form ? body.left : body.top+32;
-    if(boss_hit_update(s.health,body,7000,x,y,s.bat_form ? 48 : 80,s.bat_form ? 48 : 64,bomb_damage)) {hit_clock_=0;s.flash=true;}
+    // Girl and bat use their active orb target for ofuda too; no independent
+    // rectangle or source bat shot-top typo (cur_left instead of cur_top).
+    if(boss_hit_update(s.health,body,7000,bomb_damage)) {hit_clock_=0;s.flash=true;}
     if(s.health.invincible && hit_clock_<40) {
         if(hit_clock_%4==2) s.flash=true;
         else if(hit_clock_%4==0) s.flash=false;

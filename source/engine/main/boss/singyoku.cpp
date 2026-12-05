@@ -219,8 +219,7 @@ void singyoku_update(bool bomb_damage)
         if (state.pattern == 4) slam(); else transform();
         if (state.frame == 0) state.pattern = state.pattern == 4 ? irand() % 4 : 4;
     }
-    boss_hit_update(state.health, state.entity, 3000,
-        state.entity.left + 16, state.entity.top + 32, 112, 64, bomb_damage);
+    boss_hit_update(state.health, state.entity, 3000, bomb_damage);
     if (state.hp_displayed > state.health.hp)
         state.hp_displayed = state.health.hp;
     if (state.phase == SG_SPHERE && state.health.hp <= 6 &&

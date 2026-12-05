@@ -29,18 +29,33 @@ bool boss_bomb_damage_allowed(bool active, int remaining_lives, int frame)
 }
 
 bool boss_hit_update(BossHealth &health, const BossEntity &entity,
-                     int hit_score, int shot_left, int shot_top,
-                     int shot_width, int shot_height, bool bomb_damage)
+                     int hit_score, bool bomb_damage, BossOfuda ofuda)
+{
+    return boss_hit_update(health,&entity,1,hit_score,bomb_damage,ofuda);
+}
+
+bool boss_hit_update(BossHealth &health, const BossEntity *entities, unsigned count,
+                     int hit_score, bool bomb_damage, BossOfuda ofuda)
 {
     if (health.invincible)
         ++health.invincibility_frame;
-    // Source shot contact is independent of HP, including Konngara's ongoing
+    // Ofuda contact is independent of HP, including Konngara's ongoing
     // pre-final phases at zero. Only the damage/score path below is HP-gated.
-    shots_hit_boss(shot_left, shot_top, shot_width, shot_height);
+    if(ofuda==BossOfuda::Stop) for(unsigned i=0;i<count;++i) {
+        const auto &e=entities[i];
+        // Derive contact solely from the orb target, not a second authored
+        // rectangle. Wide arithmetic also handles unbounded legacy regions
+        // without overflowing when taking a difference of endpoint values.
+        if(e.orb_active && shots_hit_boss(int64_t(e.left)+e.hit_left,int64_t(e.top)+e.hit_top,
+            int64_t(e.hit_right)-e.hit_left,int64_t(e.hit_bottom)-e.hit_top)) break;
+    }
     const auto &orb = orb_get_state();
+    bool orb_contact=false;
+    if(health.hp>0 && !health.invincible) for(unsigned i=0;i<count;++i)
+        if(entities[i].hits_orb(orb.x_position,orb.y_position)) {orb_contact=true;break;}
     // Konngara can reach zero before phase7. Keep expiring hit grace so the
     // preceding transitions cannot deadlock, but never subtract/score again.
-    const bool hit = health.hp > 0 && ((!health.invincible && entity.hits_orb(orb.x_position, orb.y_position)) || bomb_damage);
+    const bool hit = health.hp > 0 && (orb_contact || bomb_damage);
     if (hit) {
         --health.hp;
         health.invincible = true;

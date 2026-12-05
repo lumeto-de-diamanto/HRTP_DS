@@ -229,7 +229,7 @@ void KonngaraCombat::update(bool bomb_damage)
         }
         if (!state_.frame) { state_.expression = KonngaraExpression::Neutral; state_.pattern = 99; }
     }
-    boss_hit_update(state_.health, hitbox, 10000, 288, 120, 112, 56, bomb_damage);
+    boss_hit_update(state_.health, hitbox, 10000, bomb_damage);
     award_clear_bonus();
     if (state_.hp_displayed > state_.health.hp) state_.hp_displayed = state_.health.hp;
     if (state_.phase == 2 || state_.phase == 4 || state_.phase == 6) {

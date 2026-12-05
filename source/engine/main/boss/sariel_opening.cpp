@@ -98,10 +98,10 @@ void SarielOpening::clear_form1_projectiles()
 }
 void SarielOpening::update_hit(bool bomb_damage)
 {
-    auto &s=state_;const auto &orb=orb_get_state();
+    auto &s=state_;
     constexpr BossEntity face{314,104,64,64,8,8,56,56,true}; // literal inclusive face-vs-orb32 rectangle
-    const auto &contact=face.hits_orb(orb.x_position,orb.y_position) ? face : s.entity;
-    if(boss_hit_update(s.health,contact,10000,314,104,80,48,bomb_damage)) {hit_clock_=0;s.flash=true;}
+    const BossEntity contacts[]={face,s.entity};
+    if(boss_hit_update(s.health,contacts,2,10000,bomb_damage)) {hit_clock_=0;s.flash=true;}
     if(s.health.invincible && hit_clock_<40) {
         if(hit_clock_%4==2) s.flash=true;else if(hit_clock_%4==0) s.flash=false;
     } else if(hit_clock_>40) {s.flash=false;hit_clock_=0;}
