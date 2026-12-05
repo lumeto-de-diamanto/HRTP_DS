@@ -50,11 +50,13 @@ inline void dmaCopyHalfWords(int, const void *in, void *out, size_t size) {
     std::memcpy(out, in, size);
     if(test_dma_copy_hook) test_dma_copy_hook(out,size);
 }
-enum { MODE_5_2D, VRAM_A_MAIN_BG_0x06000000, VRAM_B_MAIN_BG_0x06020000, VRAM_C_LCD, VRAM_D_LCD, VRAM_E_MAIN_SPRITE, VRAM_D_MAIN_BG_0x06040000, VRAM_C_SUB_BG };
+inline constexpr int DISPLAY_MODE_NORMAL=1<<16,DISPLAY_MODE_MASK=3<<16,DISPLAY_SCREEN_OFF=1<<7;
+inline constexpr int MODE_0_2D=DISPLAY_MODE_NORMAL,MODE_5_2D=DISPLAY_MODE_NORMAL|5;
+enum { VRAM_A_MAIN_BG_0x06000000, VRAM_B_MAIN_BG_0x06020000, VRAM_C_LCD, VRAM_D_LCD, VRAM_E_MAIN_SPRITE, VRAM_D_MAIN_BG_0x06040000, VRAM_C_SUB_BG };
 enum { BgType_Text4bpp, BgType_Bmp16, BgType_Bmp8, BgSize_T_512x256, BgSize_T_256x256, BgSize_B16_256x256, BgSize_B8_256x256, BgSize_B8_512x256, BgSize_B8_128x128, BgSize_B8_512x512 };
 inline constexpr int DISPLAY_WIN0_ON = 1 << 13, DISPLAY_WIN1_ON = 1 << 14;
 inline constexpr int DISPLAY_SPR_1D=1<<4;
-inline u32 REG_DISPCNT{};
+inline u32 REG_DISPCNT{},REG_DISPCNT_SUB{};
 inline u32 REG_DISPCAPCNT{};
 inline constexpr u32 DCAP_ENABLE=1u<<31;
 inline constexpr int DCAP_MODE_A=0,DCAP_SRC_A_COMPOSITED=0,DCAP_SIZE_256x192=3,DCAP_BANK_VRAM_D=3;
@@ -83,8 +85,8 @@ inline TestBg test_bgs[8];
 inline unsigned test_video_mode_changes=0;
 inline bool test_main_on_top=false;
 inline void lcdMainOnTop() {test_main_on_top=true;}
-inline void videoSetMode(int) {++test_video_mode_changes;}
-inline void videoSetModeSub(int) {++test_video_mode_changes;}
+inline void videoSetMode(int mode) {++test_video_mode_changes;REG_DISPCNT=mode;}
+inline void videoSetModeSub(int mode) {++test_video_mode_changes;REG_DISPCNT_SUB=mode;}
 inline void consoleDemoInit() { assert(false && "unexpected fatal game console"); }
 inline void vramSetPrimaryBanks(int, int, int, int) {}
 inline void vramSetBankE(int) {}

@@ -69,6 +69,13 @@ void show_error()
 
 bool startup_filesystem_init()
 {
+    // The SDK leaves DISPCNT in display-off mode, which is WHITE on the DS.
+    // Claim both displays before NitroFS, FAT/EEPROM reads or other startup
+    // work can wait for frames. Brightness alone cannot hide display-off or
+    // forced blank: enable normal output with no BG/OBJ layers underneath it.
+    REG_MASTER_BRIGHT=REG_MASTER_BRIGHT_SUB=(2<<14)|16;
+    BG_PALETTE[0]=BG_PALETTE_SUB[0]=0;
+    videoSetMode(MODE_0_2D);videoSetModeSub(MODE_0_2D);
     if(nitroFSInit(nullptr)) return true;
     show_error();return false;
 }

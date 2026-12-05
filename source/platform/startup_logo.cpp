@@ -90,8 +90,8 @@ void render_logo(u16 *page,const StartupLogoFrame &previous,const StartupLogoFra
 
 void startup_logo_play(unsigned seed)
 {
-    lcdMainOnTop();
     REG_MASTER_BRIGHT=REG_MASTER_BRIGHT_SUB=(2<<14)|16;
+    lcdMainOnTop();
     videoSetMode(MODE_5_2D);videoSetModeSub(MODE_5_2D);
     vramSetBankA(VRAM_A_MAIN_BG_0x06000000);
     vramSetBankB(VRAM_B_MAIN_BG_0x06020000);vramSetBankC(VRAM_C_SUB_BG);

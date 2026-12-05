@@ -87,9 +87,26 @@ static void startup_filesystem_flow()
 {
     const auto modes=test_video_mode_changes,attempts=test_nitrofs_attempts;
     const auto ticks=test_vblank_count,heap=test_heap_attempts,objects=test_obj_attempts;
+    const auto main_vram=test_vram_a_mode,sub_vram=test_vram_c_mode;
+    // Model the SDK/launcher display-off/forced-white state. Storage can wait
+    // several display frames before the logo is ready; every one must be black.
+    REG_DISPCNT=REG_DISPCNT_SUB=DISPLAY_SCREEN_OFF;
+    REG_MASTER_BRIGHT=REG_MASTER_BRIGHT_SUB=(1<<14)|16;
+    BG_PALETTE[0]=BG_PALETTE_SUB[0]=0x7fff;
+    test_vblank_hook=[](){
+        assert((REG_DISPCNT&DISPLAY_MODE_MASK)==DISPLAY_MODE_NORMAL);
+        assert((REG_DISPCNT_SUB&DISPLAY_MODE_MASK)==DISPLAY_MODE_NORMAL);
+        assert(!(REG_DISPCNT&(DISPLAY_SCREEN_OFF|0xff00)));
+        assert(!(REG_DISPCNT_SUB&(DISPLAY_SCREEN_OFF|0xff00)));
+        assert(REG_MASTER_BRIGHT==0x8010 && REG_MASTER_BRIGHT_SUB==0x8010);
+        assert(!BG_PALETTE[0] && !BG_PALETTE_SUB[0]);
+    };
+    test_nitrofs_hook=[](){for(int frame=0;frame<3;++frame) swiWaitForVBlank();};
     assert(startup_filesystem_init());
-    assert(test_nitrofs_attempts==attempts+1 && test_video_mode_changes==modes);
-    assert(test_vblank_count==ticks);
+    test_nitrofs_hook=nullptr;test_vblank_hook=nullptr;
+    assert(test_nitrofs_attempts==attempts+1 && test_video_mode_changes==modes+2);
+    assert(test_vblank_count==ticks+3); // the simulated I/O, not an added game delay
+    assert(test_vram_a_mode==main_vram && test_vram_c_mode==sub_vram);
 
     // No mounted resource directory and no available heap: the complete screen
     // must still be visible, and only START may release the caller.
@@ -128,6 +145,7 @@ static void startup_filesystem_flow()
     assert(test_heap_attempts==heap && test_obj_attempts==objects && test_file_read_limit==0);
     test_file_read_limit=size_t(-1);test_heap_fail_after=-1;test_nitrofs_available=true;
     assert(std::rename("nitro-unmounted","nitro:")==0);
+    std::puts("Startup display: normal black output before blocking filesystem work, no VRAM/heap/OBJ setup, and visible allocation-free filesystem failure passed");
 }
 
 static void startup_logo_flow()

@@ -100,16 +100,16 @@ still run every time: test results are never cached. `make clean` clears the cac
   * [x] Score table/game over and name registration
   * [x] Game results
   * [ ] Language select
-* [ ] Miscellanea
+* [x] Miscellanea
   * [x] Icon
-  * [ ] Smooth transitions (transitions to be added as scenes are added)
+  * [x] Smooth transitions (transitions to be added as scenes are added)
     * [x] Between two regular stages
     * [x] From a regular stage to a boss stage
     * [x] From boss defeat results to regular stage
     * [x] From game over screen to regular stage
     * [x] From game over screen to boss stage
     * [x] From main menu to game
-    * [ ] Startup
+    * [x] Startup
 * [ ] Languages
   * [x] Japanese
   * [ ] English
