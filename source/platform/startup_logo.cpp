@@ -134,12 +134,14 @@ void startup_logo_play(unsigned seed)
             bgSetMapBase(background,back*8);
             bgSetMapBase(logo,logo_base+back*logo_page_blocks);
             bgUpdate();back^=1;
-            scanKeys();if(keysHeld()&buttons) {skipped=true;break;}
+            scanKeys();if(keysHeld()&(buttons|KEY_TOUCH)) {skipped=true;break;}
         }
         previous=frame;
         if(skipped) break;
     }
-    // Consume the skip press, never let it serve/bomb/pause the first game tick.
+    // Keep button release gating, but dismiss a touch skip immediately. The
+    // title's existing release guard consumes the stylus AFTER revealing its
+    // animated screen, rather than freezing the last intro frame under a tap.
     scanKeys();while(keysHeld()&buttons) {swiWaitForVBlank();scanKeys();}
     REG_MASTER_BRIGHT=REG_MASTER_BRIGHT_SUB=(2<<14)|16;
     dmaFillHalfWords(0,BG_BMP_RAM(0),256*256*2);

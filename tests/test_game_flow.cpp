@@ -231,7 +231,7 @@ static void startup_logo_flow()
     for(int i=0;i<256*256;++i) assert(!BG_BMP_RAM_SUB(0)[i]);
     for(int i=0;i<128*1024/2;++i) assert(!BG_BMP_RAM(16)[i]);
     for(unsigned button:{KEY_A,KEY_B,KEY_X,KEY_Y,KEY_START,KEY_SELECT,KEY_L,KEY_R,
-                         KEY_UP,KEY_DOWN,KEY_LEFT,KEY_RIGHT}) {
+                         KEY_UP,KEY_DOWN,KEY_LEFT,KEY_RIGHT,KEY_TOUCH}) {
         origin=test_vblank_count;commits=0;
         test_bg_update_hook=[](){
             const auto *page=static_cast<const u16*>(bgGetGfxPtr(2));
@@ -243,14 +243,66 @@ static void startup_logo_flow()
             test_keys_held=test_vblank_count-origin<5 ? skip_button : 0;
         };
         startup_logo_play(1234);test_vblank_hook=nullptr;test_bg_update_hook=nullptr;
-        assert(test_vblank_count-origin==5 && !test_keys_held && commits==1);
+        assert(test_vblank_count-origin==(button==KEY_TOUCH ? 1u : 5u) && commits==1);
+        assert(button==KEY_TOUCH ? test_keys_held==KEY_TOUCH : !test_keys_held);
+        test_keys_down=test_keys_held=0;
         assert(!REG_BLDCNT && !REG_BLDALPHA && !test_bgs[3].visible);
+    }
+    // A later tap also dismisses immediately, without waiting for release.
+    for(unsigned tap_at:{123u,460u}) {
+        static unsigned touch_frame;touch_frame=tap_at;
+        origin=test_vblank_count;commits=0;
+        test_bg_update_hook=[](){
+            for(int i=0;i<256*192;++i) if(BG_BMP_RAM(test_bgs[2].map)[i]&0x7fff) {++commits;break;}
+        };
+        test_vblank_hook=[](){
+            const auto elapsed=test_vblank_count-origin;
+            test_keys_down=elapsed==touch_frame ? KEY_TOUCH : 0;
+            test_keys_held=elapsed>=touch_frame && elapsed<touch_frame+3 ? KEY_TOUCH : 0;
+        };
+        startup_logo_play(1234);test_vblank_hook=nullptr;test_bg_update_hook=nullptr;
+        assert(test_vblank_count-origin==tap_at && commits==int(tap_at));
+        assert(test_keys_held==KEY_TOUCH && test_keys_down==KEY_TOUCH);
+        assert(!REG_BLDCNT && !REG_BLDALPHA && !test_bgs[3].visible);
+        test_keys_down=test_keys_held=0;
     }
     const auto after_random=irand_state();
     assert(test_heap_attempts==heap && test_obj_attempts==objects);
     assert(!std::memcmp(&random,&after_random,sizeof(random)));
     assert(test_effects.size()==sounds);
-    std::puts("Startup: timed silent ZUN Soft sequence, full-width double-buffered animation/native fades, bottom credits, all-button skip/release, cleanup and no heap/OAM/game RNG changes passed");
+    std::puts("Startup: timed silent ZUN Soft sequence, full-width double-buffered animation/native fades, bottom credits, button skip/release and immediate held-touch dismissal, cleanup and no heap/OAM/game RNG changes passed");
+}
+
+static void startup_touch_title_handoff()
+{
+    const auto heap=test_heap_bytes,blocks=test_heap_count,objects=test_obj_count;
+    const auto random=irand_state();
+    static unsigned intro_frames,title_frames,moving;
+    static int last_angle;
+    intro_frames=title_frames=moving=0;last_angle=-1;
+    test_vblank_hook=[](){++intro_frames;test_keys_down=test_keys_held=KEY_TOUCH;test_touch={120,65};};
+    startup_logo_play(1234);
+    assert(intro_frames==1 && test_keys_held==KEY_TOUCH);
+    test_vblank_hook=[](){
+        assert(++title_frames<80);
+        test_touch={120,65}; // old contact lies directly on START
+        test_keys_held=title_frames<40 || (title_frames>=42 && title_frames<45) ? KEY_TOUCH : 0;
+        test_keys_down=title_frames==42 ? KEY_TOUCH : 0;
+        if(title_frames>=17 && title_frames<=42) {
+            // The title is visible and rotating even while the skip tap stays
+            // held. Only the new tap at frame42 may start its outgoing fade.
+            assert(!REG_MASTER_BRIGHT && !REG_MASTER_BRIGHT_SUB && test_bgs[3].visible);
+            if(last_angle>=0 && test_bgs[3].angle!=last_angle) ++moving;
+            last_angle=test_bgs[3].angle;
+        }
+    };
+    TitleSettings settings;
+    assert(title_menu_run(settings,false)==TitleAction::Start);
+    test_vblank_hook=nullptr;test_keys_down=test_keys_held=0;test_touch={};
+    assert(title_frames>42 && moving>=20);
+    assert(test_heap_bytes==heap && test_heap_count==blocks && test_obj_count==objects);
+    const auto after=irand_state();assert(!std::memcmp(&random,&after,sizeof(random)));
+    std::puts("Startup touch: held tap dismisses the intro immediately; visible title keeps animating, ignores the old contact and accepts a fresh tap only after release passed");
 }
 
 struct TitlePress {
@@ -1077,6 +1129,7 @@ int main()
     startup_filesystem_flow();
     score_store_init(nullptr);
     startup_logo_flow();
+    startup_touch_title_handoff();
     title_controller_flow();title_art_errors();title_orb_flow();title_touch_flow();title_tap_feedback();title_start_flow();
     initialize_irand(1234);rank=RANK_NORMAL;
     asset_workspace_and_backgrounds();
