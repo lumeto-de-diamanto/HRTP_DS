@@ -111,7 +111,7 @@ still run every time: test results are never cached. `make clean` clears the cac
     * [x] From main menu to game
     * [ ] Startup
 * [ ] Languages
-  * [ ] Japanese
+  * [x] Japanese
   * [ ] English
 
 ## Layout

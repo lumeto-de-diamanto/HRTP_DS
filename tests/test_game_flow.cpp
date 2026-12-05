@@ -28,6 +28,7 @@ static unsigned music_origin;
 static bool model_music_heap;
 static void *music_heap;
 static bool title_track_trace=false,music_enabled_mock=true;
+static bool reject_music_play;
 static unsigned title_pause_calls,title_resume_calls;
 static std::vector<NativeTrackId> title_track_calls;
 bool music_init() { return true; }
@@ -59,6 +60,7 @@ bool music_prepare_track(NativeTrackId track) {
 }
 bool music_play_track(NativeTrackId track) {
     if(title_track_trace) title_track_calls.push_back(track);
+    if(reject_music_play) return false;
     if(!music_prepare_track(track)) return false;
     if(!playing || track!=active_track) music_origin=test_vblank_count;
     active_track=track;playing=true;paused=false;return true;
@@ -1046,6 +1048,8 @@ static void boss_allocation_recovery()
     std::puts("Boss assets: every artwork allocation failure, short reads, late OBJ failures, repeated cleanup and successful retry return all heap/workspace/OBJ ownership passed");
 }
 
+#include "test_konngara_intro.cpp"
+#include "test_konngara_outro.cpp"
 #include "test_endings.cpp"
 
 int main()
@@ -1059,6 +1063,8 @@ int main()
     input_and_miss_flow();intro_continuity();sariel_hud_handoff();
     boss_scene_lifetimes();sariel_form_change_lifetimes();missile_behavior();controller_progression();rejected_assets_release_ownership();
     boss_allocation_recovery();
+    konngara_intro_light_and_errors();
+    konngara_outro_light_and_errors();
     title_continue_handoffs();
     score_model_and_storage();score_screens();score_ui_polish();score_persistent_handoff();score_difficulty_hi();
     continue_state_flow();

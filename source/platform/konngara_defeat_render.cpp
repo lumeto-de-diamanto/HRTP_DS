@@ -15,10 +15,10 @@
 #endif
 
 namespace {
-constexpr size_t header=232,page_bytes=320*200,max_size=header+10*(510+page_bytes);
-// Two indexed pages (including their dictionaries) fit in the existing128KiB
+constexpr size_t header=136,page_bytes=320*200,max_size=header+10*(1020+page_bytes);
+// Two indexed pages (including both baked palettes) fit in the existing128KiB
 // effects staging half. The other half still preserves the old BG3 backdrop.
-constexpr size_t cache_stride=(page_bytes+510+31)&~size_t(31),read_chunk=8192;
+constexpr size_t cache_stride=(page_bytes+1020+31)&~size_t(31),read_chunk=8192;
 static_assert(cache_stride*2<=128*1024,"defeat caches exceed existing staging RAM");
 KonngaraDefeatDiagnostics diagnostics;
 
@@ -38,54 +38,37 @@ void record_failure(KonngaraDefeatFailure failure,int error)
 }
 unsigned word(const u8 *p) { return p[0]|(p[1]<<8); }
 unsigned dword(const u8 *p) { return word(p)|(word(p+2)<<16); }
-const u8 *entry(const u8 *p,int page) { return p+112+page*12; }
+const u8 *entry(const u8 *p,int page) { return p+16+page*12; }
 
 bool header_valid(const u8 *p,size_t size)
 {
-    if(std::memcmp(p,"KGD1",4) || word(p+4)!=320 || word(p+6)!=200 || word(p+8)!=10 || word(p+10) || dword(p+12)!=size) return false;
-    for(int i=16;i<112;++i) if(p[i]>15) return false;
+    if(std::memcmp(p,"KGD2",4) || word(p+4)!=320 || word(p+6)!=200 || word(p+8)!=10 || word(p+10)>15 || dword(p+12)!=size) return false;
     size_t offset=header;
     for(int page=0;page<10;++page) {
         const u8 *d=entry(p,page);unsigned count=word(d);
         if(!count || count>255 || (page==9 && count>207) || word(d+2) || dword(d+4)!=offset ||
-           dword(d+8)!=offset+count*2 || offset+count*2+page_bytes>size) return false;
-        offset+=count*2+page_bytes;
+           dword(d+8)!=offset+count*4 || offset+count*4+page_bytes>size) return false;
+        offset+=count*4+page_bytes;
     }
     return offset==size;
 }
 
 bool page_valid(const u8 *p,unsigned count)
 {
-    for(unsigned i=0;i<count;++i) {
-        unsigned s=word(p+i*2);
-        if((s&15)>((s>>4)&15) || ((s>>4)&15)>((s>>8)&15) || ((s>>8)&15)>(s>>12)) return false;
-        if(i && word(p+(i-1)*2)>=s) return false;
-    }
-    const u8 *pixels=p+count*2;
+    for(unsigned i=0;i<count*2;++i) if(word(p+i*2)&0x8000) return false;
+    const u8 *pixels=p+count*4;
     for(size_t i=0;i<page_bytes;++i) if(!pixels[i] || pixels[i]>count) return false;
     return true;
 }
 
-void palette(u16 (&out)[256],const u8 *data,const u8 *signatures,const KonngaraDefeatFrame &frame,bool hit_flash)
-{
-    const u8 *d=entry(data,frame.page),*rgb=data+16+(frame.page==9?48:0);
-    int components[16][3];
-    for(int p=0;p<16;++p) for(int c=0;c<3;++c) {
-        int value=rgb[p*3+c];
-        if(frame.page<9 && hit_flash && (p==3 || p==4 || p==5)) value=15;
-        if(frame.page<9 && p==0) value=frame.page%2 ? 15 : 0;
-        if(value>frame.ramp) value=frame.ramp;
-        value-=frame.fade;if(value<0) value=0;
-        components[p][c]=value*17/4;
-    }
-    std::memset(out,0,sizeof(out));
-    for(unsigned i=0;i<word(d);++i) {
-        unsigned signature=word(signatures+i*2);int sums[3]={};
-        for(int pixel=0;pixel<4;++pixel) for(int c=0;c<3;++c)
-            sums[c]+=components[(signature>>(pixel*4))&15][c];
-        out[i+1]=RGB15(sums[0]>>3,sums[1]>>3,sums[2]>>3);
-    }
 }
+
+void KonngaraCombatView::release_defeat_light()
+{
+    if(!defeat_light_owned_) return;
+    REG_BLDCNT=defeat_control_;video_set_fade(defeat_amount_);
+    REG_WININ=defeat_window_in_;REG_WINOUT=defeat_window_out_;
+    defeat_light_owned_=false;
 }
 
 const KonngaraDefeatDiagnostics &konngara_defeat_diagnostics() { return diagnostics; }
@@ -125,9 +108,11 @@ bool KonngaraCombatView::defeat(bool hit_flash)
 {
     diagnostics={};diagnostics.active=active_;diagnostics.already_defeated=defeated_;
     FILE *file=nullptr;
+    bool light_started=false;
     auto fail=[&](KonngaraDefeatFailure failure,int error=0) {
         record_failure(failure,error); // Capture before fclose/free or caller cleanup.
         if(file) std::fclose(file);
+        if(light_started) release_defeat_light();
         return false;
     };
     if(!active_ || defeated_) return fail(KonngaraDefeatFailure::State);
@@ -157,7 +142,7 @@ bool KonngaraCombatView::defeat(bool hit_flash)
     for(int page=0;page<10;++page) {
         diagnostics.page=page;
         unsigned count=word(entry(h,page));
-        if(!read(cache[0],count*2+page_bytes)) return fail(KonngaraDefeatFailure::BodyRead,errno);
+        if(!read(cache[0],count*4+page_bytes)) return fail(KonngaraDefeatFailure::BodyRead,errno);
         if(!page_valid(cache[0],count)) return fail(KonngaraDefeatFailure::Validation);
     }
     errno=0;
@@ -169,21 +154,21 @@ bool KonngaraCombatView::defeat(bool hit_flash)
     errno=0;if(std::fseek(file,header,SEEK_SET)) return fail(KonngaraDefeatFailure::Seek,errno);
     for(int page=0;page<2;++page) {
         diagnostics.page=page;unsigned count=word(entry(h,page));
-        if(!read(cache[page],count*2+page_bytes)) return fail(KonngaraDefeatFailure::BodyRead,errno);
+        if(!read(cache[page],count*4+page_bytes)) return fail(KonngaraDefeatFailure::BodyRead,errno);
         if(!page_valid(cache[page],count)) return fail(KonngaraDefeatFailure::Validation);
     }
     text_layer_clear();
     defeated_=true;pending_=false;
     int cached[2]={0,1},loading=-1;size_t loaded=0;
-    KonngaraDefeat timeline(h[16+48+7*3]);
+    const unsigned white_red=word(h+10);
+    KonngaraDefeat timeline(white_red);
     KonngaraDefeatFrame frame{},previous{};bool first=true;
-    u16 colors[256];
     while(timeline.next(frame)) {
         diagnostics.page=frame.page;
         const int slot=frame.page&1,next=frame.page+1;
         if(cached[slot]!=frame.page) return fail(KonngaraDefeatFailure::Prefetch);
         if(next<10 && cached[slot^1]!=next) {
-            unsigned count=word(entry(h,next));size_t bytes=count*2+page_bytes;
+            unsigned count=word(entry(h,next));size_t bytes=count*4+page_bytes;
             diagnostics.page=next;
             if(loading!=next) {
                 loading=next;loaded=0;
@@ -197,26 +182,41 @@ bool KonngaraCombatView::defeat(bool hit_flash)
                 cached[slot^1]=next;loading=-1;
             }
         }
-        const u8 *page=cache[slot]+word(entry(h,frame.page))*2;
+        const unsigned count=word(entry(h,frame.page));
+        const u8 *page=cache[slot]+count*4;
         bool image=first || frame.page!=previous.page || frame.line_on_top!=previous.line_on_top;
-        bool recolor=first || frame.page!=previous.page || frame.ramp!=previous.ramp || frame.fade!=previous.fade;
+        bool recolor=first || frame.page!=previous.page;
         // DMA reads the CURRENT page directly from heap-backed staging, never
         // the DTCM header. Flush after all prefetch writes, before presentation.
         if(image) DC_FlushRange(page,page_bytes);
-        if(recolor) palette(colors,h,cache[slot],frame,hit_flash);
         do { swiWaitForVBlank(); } while(REG_VCOUNT<192 || REG_VCOUNT>=200);
         if(first) {
             for(int i=0;i<128;++i) oamSetHidden(&oamMain,i,true);
             oamUpdate(&oamMain);
             bgHide(0);bgHide(g_bg_id_tiles);bgHide(g_bg_id_canvas);
             video_bomb_reset(); // no palette/brightness ownership into the cinematic
+            defeat_control_=REG_BLDCNT;defeat_amount_=video_fade();
+            defeat_window_in_=REG_WININ;defeat_window_out_=REG_WINOUT;
+            defeat_light_owned_=light_started=true;
             bgSetScroll(g_bg_id_background,0,0);bgUpdate();
         }
         if(image) for(int y=0;y<VIEW_H;++y) {
             int row=((16+frame.line_on_top)/2+y)%200;
             dmaCopyHalfWords(3,page+row*320+VIEW_MAX_LEFT/2,BG_BMP_RAM(4)+y*256,256);
         }
-        if(recolor) for(int i=0;i<256;++i) BG_PALETTE[i]=colors[i];
+        if(recolor) {
+            const u8 *colors=cache[slot]+(hit_flash ? count*2 : 0);
+            BG_PALETTE[0]=0;
+            for(unsigned i=0;i<255;++i) BG_PALETTE[i+1]=i<count ? word(colors+i*2) : 0;
+        }
+        // Native light targets only the cinematic BG3, across both HUD windows.
+        // The final scroll's fade length follows this input's original color7,
+        // while always ending fully black. Bottom-screen brightness is untouched.
+        const unsigned steps=frame.phase==KD_SHAKE ? 15 : white_red ? white_red : 1;
+        unsigned darkness=frame.fade ? (frame.fade*16+steps/2)/steps : 16-(frame.ramp*16+7)/15;
+        if(darkness>16) darkness=16;
+        REG_WININ=defeat_window_in_|0x2020;REG_WINOUT=defeat_window_out_|0x20;
+        REG_BLDCNT=BLEND_FADE_BLACK|BLEND_SRC_BG3;video_set_fade(darkness);
         if(first) bgShow(g_bg_id_background);
         if(frame.sound) mdrv2_se_play(7);
         if(first) {
@@ -228,7 +228,8 @@ bool KonngaraCombatView::defeat(bool hit_flash)
         previous=frame;first=false;
     }
     std::fclose(file);
-    // Last scroll/reset is black. Keep BG0/HUD retired until end() restores
-    // their ownership under black; there is no route-clear text panel anymore.
+    // Keep native BG3 black through the post-movie hold and the ending's master
+    // fade. end() restores the caller's light/window state under that black;
+    // restoring it here would flash fully colored artwork before the ending.
     return true;
 }

@@ -10,7 +10,7 @@ enum KonngaraIntroPhase {
 
 struct KonngaraIntroFrame {
     KonngaraIntroPhase phase;
-    int line_on_top;       // source pixels, wrapped at 400 by the renderer
+    int line_on_top;       // source pixels; renderer snaps to DS rows and wraps at 400 source lines
     int arena_from;        // page-1 strips already copied to page 0; 400 = none
     int ramp;              // RGB4 black-in steps, 0..15
     int syllable_step;     // -1 = absent; 0..15 = post-decrement palette step

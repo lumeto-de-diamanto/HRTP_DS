@@ -283,7 +283,7 @@ void KonngaraCombatView::end()
         bgHide(g_bg_id_background);
         for(int i=0;i<slash_slots;++i) oamSetHidden(&oamMain,slash_slot+i,true);
         oamSetHidden(&oamMain,BOSS_OAM_SLOT,true);oamUpdate(&oamMain);
-        canvas_buffer_end();canvas_clear();video_bomb_reset();
+        canvas_buffer_end();canvas_clear();video_bomb_reset();release_defeat_light();
         for(size_t i=0;i<65536;++i) BG_BMP_RAM(4)[i]=background_backup_[i];
         for(unsigned i=0;i<256;++i) BG_PALETTE[i]=bg_palette_[i];
         for(unsigned i=0;i<144;++i) SPRITE_PALETTE[112+i]=obj_palette_[i];

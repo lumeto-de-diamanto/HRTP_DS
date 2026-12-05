@@ -102,6 +102,34 @@ class RomRuntimeTests(unittest.TestCase):
             self.assertTrue(offset >= table + count * 8 and length >= 16 and offset + length <= len(bank))
             self.assertEqual((offset | length) % 4, 0)
 
+    def test_konngara_intro_palettes_and_page_indices_are_bounded(self):
+        blob = self.files['konngara_intro.bin']
+        magic, width, height, pages, count, size = struct.unpack_from('<4sHHHHI', blob)
+        self.assertEqual((magic, width, height, pages, size), (b'KGI3', 320, 200, 3, len(blob)))
+        self.assertTrue(0 < count <= 3876)
+        offset = 16 + 17*count*2
+        self.assertEqual(size, offset + pages*width*height*2)
+        self.assertTrue(all(color & 0x8000 for color in struct.unpack_from(f'<{17*count}H', blob, 16)))
+        self.assertTrue(all(index < count for (index,) in struct.iter_unpack('<H', blob[offset:])))
+
+    def test_konngara_outro_streamed_pages_and_palettes_are_bounded(self):
+        blob = self.files['konngara_defeat.bin']
+        magic, width, height, pages, white_red, size = struct.unpack_from('<4sHHHHI', blob)
+        self.assertEqual((magic, width, height, pages, size), (b'KGD2', 320, 200, 10, len(blob)))
+        self.assertLessEqual(white_red, 15)
+        offset = 16 + pages*12
+        for page in range(pages):
+            count, reserved, palette, pixels = struct.unpack_from('<HHII', blob, 16+page*12)
+            self.assertTrue(0 < count <= (207 if page==9 else 255))
+            self.assertEqual((reserved, palette, pixels), (0, offset, offset+count*4))
+            self.assertLessEqual(count*4+width*height, 65536)  # each fixed staging half-page
+            end = pixels + width*height
+            self.assertLessEqual(end, len(blob))
+            self.assertTrue(all(color < 0x8000 for color in struct.unpack_from(f'<{count*2}H', blob, palette)))
+            self.assertTrue(all(0 < index <= count for index in blob[pixels:end]))
+            offset = end
+        self.assertEqual(offset, size)
+
     def test_title_art_fits_both_bitmap_screens(self):
         blob = self.files['title.bin']
         (magic, width, height, frame_width, frame_height, orb_width, orb_height,
@@ -209,9 +237,8 @@ class RomRuntimeTests(unittest.TestCase):
         # already in __end__: do not count fixed RAM a second time as heap.
         # Outgoing artwork is released before these mutually exclusive loads;
         # conservatively pair EVERY phase with the largest packaged PCM bank.
-        intro_colors = struct.unpack_from('<H', self.files['konngara_intro.bin'], 10)[0] * 2
         artwork = max(size('mima_art'), size('yuugenmagan_art'), size('kikuri_art'), size('elis_art'),
-                      size('konngara_intro') + intro_colors,
+                      size('konngara_intro'),
                       size('konngara_combat') + size('konngara_slash'),
                       size('sariel_art') + size('sariel_indexed'), 574810)  # bounded form2 capacity
         required = artwork + len(self.files['audio/sfx.bin']) + largest_song + 65536

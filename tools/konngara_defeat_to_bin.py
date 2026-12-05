@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
-"""KGD1: lossless indexed kuji pages7..15 and the final scrolling GRP.
+"""KGD2: indexed kuji pages7..15 and the final scrolling GRP.
 
-Each8bpp index denotes a sorted four-source-pixel signature, not a quantized
-color. Runtime RGB4 palette effects therefore precede the existing2x2 average.
-All320x200 pixels survive; scroll and shake offsets are always even source Y.
+Two RGB555 palettes per page bake the normal/lethal-hit colors and alternating
+kuji background flashes. All 2x2 averaging is offline; black-in/out uses native
+DS brightness. All 320x200 pixels survive; source scroll offsets remain even.
 """
 import argparse
 from pathlib import Path
@@ -21,11 +21,10 @@ def build(directory):
     _, palette, _ = decode_grp((directory/'BOSS8_A1.GRP').read_bytes())
     combat = [[c//17 for c in rgb] for rgb in palette]
     combat[9] = [0,9,10]
-    # Keep the base colors: runtime whites3/4/5 for a lethal phase7 hit, but
-    # early zero HP can reach7 after the preceding hit grace has expired.
+    # Bake both variants: early zero HP can reach phase7 after hit grace ends.
     scroll, palette, size = decode_grp((directory/'BOSS7_D1.GRP').read_bytes())
     if size != (400,640): raise ValueError('expected640x400 scroll GRP')
-    palettes = bytes(c for rgb in combat for c in rgb)+bytes(c//17 for rgb in palette for c in rgb)
+    scroll_palette = [[c//17 for c in rgb] for rgb in palette]
     archive = (directory/'BOSS8.GRZ').read_bytes()
     pages = []
     for image in range(7,16):
@@ -36,7 +35,7 @@ def build(directory):
                 page[offset*8+bit] = sum(((p>>(7-bit))&1)<<i for i,p in enumerate(planes))
         pages.append(page)
     pages.append(bytearray(p for row in scroll for p in row))
-    offset = HEADER.size+96+COUNT*ENTRY.size
+    offset = HEADER.size+COUNT*ENTRY.size
     entries,payload = bytearray(),bytearray()
     for page_number,page in enumerate(pages):
         signatures = []
@@ -48,10 +47,23 @@ def build(directory):
         if not 1<=len(colors)<=255: raise ValueError('defeat page exceeds255 exact signatures')
         if page_number==9 and len(colors)>207: raise ValueError('scroll page overlaps restored result-screen inks')
         lookup={color:i+1 for i,color in enumerate(colors)}
-        entries+=ENTRY.pack(len(colors),0,offset,offset+len(colors)*2)
-        block=struct.pack('<'+'H'*len(colors),*colors)+bytes(lookup[s] for s in signatures)
+        entries+=ENTRY.pack(len(colors),0,offset,offset+len(colors)*4)
+        palettes = []
+        for hit_flash in (False, True):
+            components = [rgb[:] for rgb in (scroll_palette if page_number==9 else combat)]
+            if page_number<9:
+                if hit_flash:
+                    for color in (3,4,5):
+                        components[color] = [15,15,15]
+                components[0] = [15 if page_number%2 else 0]*3
+            for signature in colors:
+                sums = [sum(components[(signature >> (pixel*4)) & 15][c]*17//4
+                            for pixel in range(4)) >> 3 for c in range(3)]
+                palettes.append(sums[0] | (sums[1]<<5) | (sums[2]<<10))
+        block=struct.pack('<'+'H'*len(palettes),*palettes)+bytes(lookup[s] for s in signatures)
         payload+=block;offset+=len(block)
-    return HEADER.pack(b'KGD1',WIDTH,HEIGHT,COUNT,0,offset)+palettes+entries+payload
+    # The source stops scrolling when color7's red component reaches zero.
+    return HEADER.pack(b'KGD2',WIDTH,HEIGHT,COUNT,scroll_palette[7][0],offset)+entries+payload
 
 
 if __name__=='__main__':

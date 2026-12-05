@@ -43,6 +43,9 @@ public:
     void end();
     const KonngaraRenderWork &work() const { return work_; }
 private:
+    void release_defeat_light();
+    bool defeat_light_owned_ = false;
+    u16 defeat_control_ = 0, defeat_amount_ = 0, defeat_window_in_ = 0, defeat_window_out_ = 0;
     u8 *data_ = nullptr;
     u8 *slash_data_ = nullptr;
     u16 *background_backup_ = nullptr;
