@@ -796,6 +796,7 @@ static void input_and_miss_flow()
     stage_load(0,1,false,true);assert(stage_score==400000 && lives==4);
     assert(stage_navigate(KEY_SELECT,KEY_RIGHT) && current_stage==2);
     check_player_transitions();
+    check_bomb_buttons();
 }
 
 static void visible_title_mask()

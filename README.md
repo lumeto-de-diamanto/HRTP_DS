@@ -132,7 +132,7 @@ still run every time: test results are never cached. `make clean` clears the cac
 Current controls:
 * **Left/Right** — move Reimu; **A** — swing gohei; **B** — shoot ofuda
   (and serve the orb at the start of a card stage)
-* **X**, or **A + B twice** — bomb.
+* **X** or **Y**, or **A + B twice** — bomb.
 * **START** — pause/resume.
 * **SELECT + d-pad** — dev stage navigator (←/→: stage, ↑/↓: scene)
 

@@ -208,3 +208,47 @@ static void check_player_transitions()
     player_initialize();orb_initialize();shots_initialize();camera.snap_center();player_render_frame();
     std::puts("Reimu transitions: slide directions/walls, all-rank swing and combo exits/chains, movement/deflection/repel/shot timing, OAM selection and redraws without simulation or allocations passed");
 }
+
+static void check_bomb_buttons()
+{
+    const int saved_bombs=rem_bombs,saved_speed=pellet_speed;
+    for(unsigned buttons:{unsigned(KEY_X),unsigned(KEY_Y),unsigned(KEY_X|KEY_Y)}) {
+        transition_reset();Pellets.init();rem_bombs=2;
+        player_update(buttons,0); // held without a new press must not arm
+        assert(!player_bomb().pending() && !player_bomb().active());
+        player_update(buttons,buttons);
+        assert(player_bomb().pending() && !player_bomb().active() && rem_bombs==2);
+        player_update(buttons,0);
+        assert(!player_bomb().pending() && player_bomb().active() && player_bomb().frame()==0 && rem_bombs==1);
+        for(int frame=1;frame<=PlayerBomb::done_frame;++frame) {
+            player_update(buttons,0);
+            assert(player_bomb().frame()==frame && rem_bombs==1);
+            assert(player_bomb().active()==(frame<PlayerBomb::done_frame));
+            assert(player_bomb().damaging()==(frame>=PlayerBomb::discharge_frame && frame<PlayerBomb::done_frame));
+        }
+        for(int frame=0;frame<20;++frame) player_update(buttons,0);
+        assert(!player_bomb().pending() && !player_bomb().active() && rem_bombs==1);
+        player_update(buttons,buttons); // a fresh press may use the next bomb
+        assert(player_bomb().pending() && rem_bombs==1);
+        player_update(0,0);assert(player_bomb().active() && rem_bombs==0);
+
+        transition_reset();rem_bombs=2;
+        player_update(KEY_SELECT|buttons,buttons);
+        player_update(0,0);
+        assert(!player_bomb().pending() && !player_bomb().active() && rem_bombs==2);
+
+        transition_reset(); // zero bombs: discard, don't queue for a later pickup
+        player_update(buttons,buttons);assert(!player_bomb().pending());
+        rem_bombs=1;player_update(buttons,0);
+        assert(!player_bomb().pending() && !player_bomb().active() && rem_bombs==1);
+    }
+    for(unsigned buttons:{unsigned(KEY_X),unsigned(KEY_Y)}) {
+        start_new_game();assert(wait_for_shot);const int bombs=rem_bombs;
+        gameplay_tick(buttons,buttons);
+        assert(!wait_for_shot && player_bomb().pending() && rem_bombs==bombs);
+        gameplay_tick(buttons,0);
+        assert(player_bomb().active() && player_bomb().frame()==0 && rem_bombs==bombs-1);
+    }
+    player_initialize();orb_initialize();shots_initialize();rem_bombs=saved_bombs;pellet_speed=saved_speed;
+    std::puts("Bomb buttons: X/Y/both share arming, single consumption, unchanged damage/recovery timing, held-key guard, fresh retrigger, SELECT suppression, empty-stock discard and serve release passed");
+}

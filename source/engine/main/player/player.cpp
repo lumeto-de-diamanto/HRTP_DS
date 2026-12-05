@@ -168,7 +168,7 @@ static void player_update_controls(uint16_t keys_held, uint16_t keys_down) {
 	run_cycle++;
 	if (run_cycle >= RUN_FRAMES) run_cycle = 0;
 
-    const bool bomb_pressed = bomb.input(b_down,a_down,(keys_down & KEY_X)!=0,
+    const bool bomb_pressed = bomb.input(b_down,a_down,(keys_down & (KEY_X|KEY_Y))!=0,
         left_held && right_held,(keys_held & KEY_SELECT)!=0);
     if(rem_bombs<=0) bomb.discard_request(); // do not auto-use a later pickup
     if(bomb.pending() || bomb.active()) {
