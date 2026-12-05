@@ -14,6 +14,7 @@
 #include "sprites/SingyokuFlash.h"
 #include "sprites/SingyokuPerson.h"
 #include "sprites/BossArrow.h"
+#include "backgrounds/SingyokuEntrancePalette.h"
 
 namespace {
 constexpr int boss_slot = BOSS_OAM_SLOT, boss_palette = 3, frame_bytes = 64 * 64 / 2;
@@ -91,24 +92,14 @@ void boss_render_frame()
         SPRITE_PALETTE[boss_palette * 16 + 14] = s.health.flashing ? RGB15(31, 31, 31) : palette[14];
         last_flash = s.health.flashing;
     }
-    // b05.cpp entrance changes just source colors 5/9/15, one RGB4 step
-    // every 20 frames, then restores their full values at the end. Averaged
-    // background colors retain the existing converter's quantized palette.
+    // This is a selective color reveal, not a whole-arena fade. Keep its three
+    // authored colors and20-frame cadence, using offline colors without shading
+    // or blending palette components on the DS.
     if (entrance_fade_active) {
         static const int entrance_colors[] = {5, 9, 15};
-        for (int raw : entrance_colors) {
-            const u16 target = palette[(raw + 1) & 15];
-            u16 color = target;
-            if (s.phase == SG_ENTRANCE) {
-                color = 0;
-                for (int shift = 0; shift <= 10; shift += 5) {
-                    int component = (((target >> shift) & 31) * 15 + 15) / 31;
-                    if (component > s.frame / 20) component = s.frame / 20;
-                    color |= ((component * 17) >> 3) << shift;
-                }
-            }
-            BG_PALETTE[raw] = color;
-        }
+        for (int i=0;i<3;++i)
+            BG_PALETTE[entrance_colors[i]]=s.phase==SG_ENTRANCE ?
+                Singyoku_entrance_colors[s.frame/20][i] : palette[(entrance_colors[i]+1)&15];
         if (s.phase != SG_ENTRANCE) entrance_fade_active = false;
     }
     // 96x96 source ->48x48, padded to a 64x64 OBJ: 8px left /16px top.
@@ -129,29 +120,29 @@ RouteChoice boss_defeat_and_select_route()
 {
     CanvasForegroundScope foreground;
     canvas_playfield_clip(false);
-    // First M5 implementation of defeat.cpp: expanding white lines and
-    // 15-frame palette steps, adapted to the DS viewport. The original
-    // nonblocking music fade and exact transition styling remain follow-ups.
+    // Preserve the expanding lines and15-frame holds, but whiten the complete
+    // composed image natively rather than rewriting indexed palettes.
     canvas_clear();
-    palette_white_begin();
-    const int center = singyoku_state().entity.top + 48;
-    const int first_y = PLAYFIELD_TOP - UPPER_HUD_H * 2;
-    for (int distance = 0; center - distance >= first_y || center + distance < PLAYFIELD_BOTTOM; ++distance) {
-        if (distance % 15 == 0)
-            palette_toward_white((distance / 15) * 2);
-        if (center - distance >= first_y)
-            canvas_hline(0, camera.y(center - distance), VIEW_W, RGB15(31, 31, 31));
-        if (center + distance < PLAYFIELD_BOTTOM)
-            canvas_hline(0, camera.y(center + distance), VIEW_W, RGB15(31, 31, 31));
-        swiWaitForVBlank();
+    {
+        MainWhiteFadeScope light;
+        const int center = singyoku_state().entity.top + 48;
+        const int first_y = PLAYFIELD_TOP - UPPER_HUD_H * 2;
+        for (int distance = 0; center - distance >= first_y || center + distance < PLAYFIELD_BOTTOM; ++distance) {
+            if (distance % 15 == 0)
+                light.set(((distance/15)*2*16+15)/31);
+            if (center - distance >= first_y)
+                canvas_hline(0, camera.y(center - distance), VIEW_W, RGB15(31, 31, 31));
+            if (center + distance < PLAYFIELD_BOTTOM)
+                canvas_hline(0, camera.y(center + distance), VIEW_W, RGB15(31, 31, 31));
+            swiWaitForVBlank();
+        }
+        light.set(16);
+        boss_render_hide(); orb_render_hide(); oamUpdate(&oamMain); canvas_clear();
+        for (int step = 15; step >= 0; --step) {
+            light.set((step*2*16+15)/31);
+            for (int f = 0; f < 15; ++f) swiWaitForVBlank();
+        }
     }
-    palette_toward_white(31);
-    boss_render_hide(); orb_render_hide(); oamUpdate(&oamMain); canvas_clear();
-    for (int step = 15; step >= 0; --step) {
-        palette_toward_white(step * 2);
-        for (int f = 0; f < 15; ++f) swiWaitForVBlank();
-    }
-    palette_restore();
     palette_dim(40,true); // cleared BG2 now contains only bright route labels
     RouteChoice route = ROUTE_MAKAI;
     route_render(route);

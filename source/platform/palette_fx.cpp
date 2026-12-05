@@ -5,8 +5,7 @@
 #include "video.hpp"
 #include "text_layer.hpp"
 
-// Only palettes need a small snapshot: modal text owns reserved ink slots,
-// and SinGyoku's white-line transition still animates indexed colours.
+// Only palettes need a small snapshot: modal text owns reserved ink slots.
 // Scene/OBJ dimming never touches their palettes, canvas pixels or the heap.
 static u16 bg_snap[256];
 static u16 obj_snap[256];
@@ -50,12 +49,6 @@ void palette_dim(int tone,bool keep_canvas_bright)
     }
 }
 
-void palette_white_begin()
-{
-    palette_effect_begin();
-    REG_BLDCNT=0;video_set_fade(0);
-}
-
 void palette_restore()
 {
     if(!palette_owned) return;
@@ -63,23 +56,6 @@ void palette_restore()
     memcpy(SPRITE_PALETTE,obj_snap,sizeof(obj_snap));
     video_modal_effect_end();
     palette_owned=false;
-}
-
-void palette_toward_white(int amount)
-{
-    if (amount < 0) amount = 0;
-    if (amount > 31) amount = 31;
-    for (int i = 0; i < 256; ++i) {
-        const u16 values[] = {bg_snap[i], obj_snap[i]};
-        u16 result[2];
-        for (int p = 0; p < 2; ++p) {
-            const int r = values[p] & 31, g = (values[p] >> 5) & 31, b = (values[p] >> 10) & 31;
-            result[p] = (r + (31 - r) * amount / 31) |
-                ((g + (31 - g) * amount / 31) << 5) |
-                ((b + (31 - b) * amount / 31) << 10);
-        }
-        BG_PALETTE[i] = result[0]; SPRITE_PALETTE[i] = result[1];
-    }
 }
 
 // Sprite palette banks used by the item renderers.

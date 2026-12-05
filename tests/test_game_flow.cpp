@@ -30,6 +30,7 @@ static void *music_heap;
 static bool title_track_trace=false,music_enabled_mock=true;
 static bool reject_music_play;
 static unsigned title_pause_calls,title_resume_calls;
+static unsigned music_fade_calls;
 static std::vector<NativeTrackId> title_track_calls;
 bool music_init() { return true; }
 bool music_set_enabled(bool enabled) {music_enabled_mock=enabled;return true;}
@@ -73,7 +74,7 @@ void music_play_scene(int) { music_play_track(NATIVE_ST0); }
 void music_pause() { ++title_pause_calls;paused=true; }
 void music_resume() { ++title_resume_calls;paused=false; }
 void music_stop() { playing=paused=false; }
-void music_fade_out_nonblock() {}
+void music_fade_out_nonblock() {++music_fade_calls;}
 const char *music_error() { return ""; }
 
 #define HRTP_GAME_FLOW_TEST
@@ -1050,6 +1051,7 @@ static void boss_allocation_recovery()
 
 #include "test_konngara_intro.cpp"
 #include "test_konngara_outro.cpp"
+#include "test_boss_fades.cpp"
 #include "test_endings.cpp"
 
 int main()
@@ -1065,6 +1067,7 @@ int main()
     boss_allocation_recovery();
     konngara_intro_light_and_errors();
     konngara_outro_light_and_errors();
+    singyoku_fades();mima_fades();
     title_continue_handoffs();
     score_model_and_storage();score_screens();score_ui_polish();score_persistent_handoff();score_difficulty_hi();
     continue_state_flow();

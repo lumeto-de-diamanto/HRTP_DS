@@ -101,3 +101,16 @@ public:
     CanvasForegroundScope(const CanvasForegroundScope &) = delete;
     CanvasForegroundScope &operator=(const CanvasForegroundScope &) = delete;
 };
+
+// Whole-main-screen cutscene white-out, including direct-color BGs, HUD and
+// OBJ. Final-output brightness bypasses window exclusions; the sub engine and
+// blend/window state are untouched. Restore the caller on every exit.
+class MainWhiteFadeScope {
+    const u16 master_=REG_MASTER_BRIGHT;
+public:
+    void set(unsigned amount) { REG_MASTER_BRIGHT=amount ? (1<<14)|(amount>16 ? 16 : amount) : 0; }
+    ~MainWhiteFadeScope() { REG_MASTER_BRIGHT=master_; }
+    MainWhiteFadeScope()=default;
+    MainWhiteFadeScope(const MainWhiteFadeScope &)=delete;
+    MainWhiteFadeScope &operator=(const MainWhiteFadeScope &)=delete;
+};

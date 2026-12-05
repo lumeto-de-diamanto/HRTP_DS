@@ -71,6 +71,7 @@ RM		:= rm -rf
 assets: $(PACKFILE_STAMP) $(HDI_DUMP_STAMP) $(SPRITES_DIR)/Miko.h $(SPRITES_DIR)/Miko32.h $(SPRITES_DIR)/Miko48.h $(SPRITES_DIR)/Shot.h $(SPRITES_DIR)/Orb.h $(SPRITES_DIR)/Stgobj.h $(SPRITES_DIR)/Pellet.h $(SPRITES_DIR)/Item.h $(SPRITES_DIR)/HudIcons.h $(STAGEDAT_HEADERS) $(BACKGROUND_DIR)/st0.h $(BACKGROUND_DIR)/st1.h $(BACKGROUND_DIR)/st2.h $(BACKGROUND_DIR)/st3.h $(BACKGROUND_DIR)/st4.h $(BACKGROUND_DIR)/st5.h $(BACKGROUND_DIR)/st6.h $(FONT_DIR)/font8x16.h $(FONT_DIR)/font16x16.h
 
 assets: $(SPRITES_DIR)/SingyokuSphere.h $(SPRITES_DIR)/SingyokuFlash.h $(SPRITES_DIR)/SingyokuPerson.h $(BACKGROUND_DIR)/boss1.h
+assets: $(BACKGROUND_DIR)/SingyokuEntrancePalette.h
 assets: $(SPRITES_DIR)/HudIconsSmall.h
 assets: $(NITROFS_DIR)/konngara_intro.bin
 assets: $(NITROFS_DIR)/konngara_art.bin
@@ -88,7 +89,6 @@ assets: $(FONT_DIR)/ResultsSerif.h $(NITROFS_DIR)/licenses/LibreBodoni-OFL.txt
 assets: $(BACKGROUND_DIR)/boss3.h $(NITROFS_DIR)/mima_art.bin
 assets: $(SPRITES_DIR)/Missile.h $(SPRITES_DIR)/PelletCloud.h $(BACKGROUND_DIR)/MimaPaletteFx.h
 assets: $(SPRITES_DIR)/Pillar.h
-assets: $(BACKGROUND_DIR)/MimaDefeatPalette.h
 assets: $(SPRITES_DIR)/RadarIcons.h
 assets: $(NITROFS_DIR)/kikuri_art.bin
 assets: $(NITROFS_DIR)/yuugenmagan_art.bin
@@ -160,8 +160,8 @@ RADAR_PNGS := $(addprefix $(ASSETS_DIR)/sprites/radar/,$(addsuffix .png,player o
 $(SPRITES_DIR)/RadarIcons.h: $(RADAR_PNGS) $(ASSETS_DIR)/font.bmp $(TOOLS_DIR)/radar_icons_to_h.py $(TOOLS_DIR)/font16x16.py $(TOOLS_DIR)/font16x16_chars.py
 	$(PYTHON) $(TOOLS_DIR)/radar_icons_to_h.py $(ASSETS_DIR)/sprites/radar $@ --font $(ASSETS_DIR)/font.bmp
 
-$(BACKGROUND_DIR)/MimaDefeatPalette.h: $(HDI_DUMP_DIR)/BOSS3.GRP $(TOOLS_DIR)/mima_defeat_palette_to_h.py $(TOOLS_DIR)/grp_to_bin.py
-	$(PYTHON) $(TOOLS_DIR)/mima_defeat_palette_to_h.py $< $@
+$(BACKGROUND_DIR)/SingyokuEntrancePalette.h: $(HDI_DUMP_DIR)/BOSS1.GRP $(TOOLS_DIR)/singyoku_palette_to_h.py $(TOOLS_DIR)/grp_to_bin.py
+	$(PYTHON) $(TOOLS_DIR)/singyoku_palette_to_h.py $< $@
 
 $(SPRITES_DIR)/Pillar.h: $(ASSETS_DIR)/sprites/pillar.bmp $(TOOLS_DIR)/pillar_to_h.py $(TOOLS_DIR)/mono_bmp_to_h.py $(TOOLS_DIR)/halve_image.py
 	$(PYTHON) $(TOOLS_DIR)/pillar_to_h.py $< $@

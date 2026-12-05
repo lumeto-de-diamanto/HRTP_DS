@@ -7,12 +7,6 @@
 // Only a cleared foreground-only BG2 (route labels) may stay bright too.
 void palette_dim(int tone, bool keep_canvas_bright = false); // 0..100; pause=40
 void palette_restore();
-// Separate palette-only snapshot for SinGyoku's approved defeat transition.
-void palette_white_begin();
-// Palette-only white blend against the most recent palette_white_begin().
-// Direct-color white-line/canvas animation is owned by the caller.
-void palette_toward_white(int amount); // 0=original,31=white
-
 // Applies the current round palette (BG_PALETTE[0..15], preserved from
 // the stage's GRP by grp_to_bin.py) to the stage-object tiles and the
 // item sprites. This is how the original works: PTN colors are raw
